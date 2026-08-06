@@ -553,6 +553,9 @@ class MeshDataHandlerImpl(
                     isBroadcast,
                     channelName,
                     isSilent,
+                    // Resolved here, not in the notifier: on a broadcast the contact key names the channel, not the
+                    // sender, so this is the last point where the sender is still known.
+                    fromFavorite = nodeManager.getNodeById(dataPacket.from.orEmpty())?.isFavorite == true,
                 )
             }
 

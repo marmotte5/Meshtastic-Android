@@ -44,6 +44,8 @@ interface MeshNotificationManager {
         isBroadcast: Boolean,
         channelName: String?,
         isSilent: Boolean = false,
+        /** Sender is a favourite: on Android this promotes the alert when the screen is off. */
+        fromFavorite: Boolean = false,
     )
 
     suspend fun updateWaypointNotification(

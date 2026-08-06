@@ -38,6 +38,7 @@ class FakeMeshNotificationManager : MeshNotificationManager {
         isBroadcast: Boolean,
         channelName: String?,
         isSilent: Boolean,
+        fromFavorite: Boolean,
     ) {}
 
     override suspend fun updateWaypointNotification(
