@@ -21,6 +21,7 @@ import android.graphics.Paint
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.OvalShape
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Overlay
 import org.osmdroid.views.overlay.Polyline
@@ -44,7 +45,7 @@ private const val LATEST_DOT_COLOR = 0xFFD32F2FL
  * Returns an empty list for a track with fewer than two points — a single position is already shown by the node marker,
  * and a one-point "line" would draw nothing while still costing an overlay.
  */
-fun createNodeTrackOverlays(track: MapViewModel.NodeTrack): List<Overlay> {
+fun createNodeTrackOverlays(mapView: MapView, track: MapViewModel.NodeTrack): List<Overlay> {
     if (track.points.size < 2) return emptyList()
 
     val geoPoints = track.points.map { GeoPoint(it.latitude, it.longitude) }
@@ -61,7 +62,8 @@ fun createNodeTrackOverlays(track: MapViewModel.NodeTrack): List<Overlay> {
         }
 
     val latestDot =
-        Marker(null).apply {
+        // Not Marker(null): osmdroid dereferences the MapView for its Context before anything else in the constructor.
+        Marker(mapView).apply {
             position = geoPoints.last()
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             icon =
@@ -77,8 +79,8 @@ fun createNodeTrackOverlays(track: MapViewModel.NodeTrack): List<Overlay> {
 }
 
 /** Convenience for the whole set of tracks currently on display. */
-fun createNodeTrackOverlays(tracks: List<MapViewModel.NodeTrack>): List<Overlay> =
-    tracks.flatMap(::createNodeTrackOverlays)
+fun createNodeTrackOverlays(mapView: MapView, tracks: List<MapViewModel.NodeTrack>): List<Overlay> =
+    tracks.flatMap { createNodeTrackOverlays(mapView, it) }
 
 /** Fixed red used for the latest-position dot, exposed so a legend can match it. */
 val latestPositionColor: Int

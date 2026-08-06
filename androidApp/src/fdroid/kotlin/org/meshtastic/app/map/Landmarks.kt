@@ -16,13 +16,13 @@
  */
 package org.meshtastic.app.map
 
-import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.OvalShape
 import org.meshtastic.core.common.util.bearing
 import org.meshtastic.core.common.util.latLongToMeter
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import kotlin.math.roundToInt
 
@@ -84,10 +84,13 @@ val LANDMARKS =
  *
  * [fromLatitude]/[fromLongitude] is where you are: tapping a camp then answers "how far, and which way", which is the
  * whole point of having them on the map. Passing null still shows the camps, just without the measurement.
+ *
+ * [mapView] is required, not optional: osmdroid's `Marker(MapView)` calls `mapView.getContext()` as its first act, so a
+ * null there throws before the marker exists at all.
  */
-fun createLandmarkMarkers(context: Context, fromLatitude: Double?, fromLongitude: Double?): List<Marker> =
+fun createLandmarkMarkers(mapView: MapView, fromLatitude: Double?, fromLongitude: Double?): List<Marker> =
     LANDMARKS.map { landmark ->
-        Marker(null).apply {
+        Marker(mapView).apply {
             position = GeoPoint(landmark.latitude, landmark.longitude)
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             title = landmark.describeFrom(fromLatitude, fromLongitude)
