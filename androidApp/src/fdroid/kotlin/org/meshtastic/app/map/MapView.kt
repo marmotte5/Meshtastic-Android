@@ -343,7 +343,7 @@ fun MapView(
     val ourLatitude = ourNode?.validPosition?.let { ourNode?.latitude }
     val ourLongitude = ourNode?.validPosition?.let { ourNode?.longitude }
     DisposableEffect(map, ourLatitude, ourLongitude) {
-        val markers = createLandmarkMarkers(context, ourLatitude, ourLongitude)
+        val markers = createLandmarkMarkers(map, ourLatitude, ourLongitude)
         map.overlays.addAll(markers)
         map.invalidate()
         onDispose {
@@ -357,7 +357,7 @@ fun MapView(
     // the marker where they are, and the marker has to stay on top to remain tappable.
     val nodeTracks by mapViewModel.nodeTracks.collectAsStateWithLifecycle()
     DisposableEffect(map, nodeTracks) {
-        val overlays = createNodeTrackOverlays(nodeTracks)
+        val overlays = createNodeTrackOverlays(map, nodeTracks)
         map.overlays.addAll(0, overlays)
         map.invalidate()
         onDispose {
