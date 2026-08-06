@@ -102,6 +102,66 @@ class CustomTileSource {
                         )
             }
 
+        /**
+         * IGN Géoportail (Géoplateforme) WMTS, keyless.
+         *
+         * Unlike the XYZ sources above, the tile coordinates travel as query parameters rather than path segments, so
+         * the base URL carries the fixed WMTS parameters and [getTileURLString] appends the varying ones. `PM` is the
+         * Web Mercator tile matrix set, which is what osmdroid works in.
+         *
+         * Bulk download stays disabled (`FLAG_NO_BULK`): mass-harvesting a public service is a licensing question, not
+         * a technical one. Coverage is France and its overseas départements, French Guiana included.
+         */
+        private const val GEOPORTAIL_WMTS =
+            "https://data.geopf.fr/wmts?SERVICE=WMTS&VERSION=1.0.0&REQUEST=GetTile" + "&STYLE=normal&TILEMATRIXSET=PM"
+
+        private val GEOPORTAIL_POLICY =
+            TileSourcePolicy(
+                2,
+                TileSourcePolicy.FLAG_NO_BULK or
+                    TileSourcePolicy.FLAG_NO_PREVENTIVE or
+                    TileSourcePolicy.FLAG_USER_AGENT_MEANINGFUL or
+                    TileSourcePolicy.FLAG_USER_AGENT_NORMALIZED,
+            )
+
+        private fun geoportailTileUrl(baseUrl: String, pMapTileIndex: Long): String = baseUrl +
+            "&TILEMATRIX=" +
+            MapTileIndex.getZoom(pMapTileIndex) +
+            "&TILECOL=" +
+            MapTileIndex.getX(pMapTileIndex) +
+            "&TILEROW=" +
+            MapTileIndex.getY(pMapTileIndex)
+
+        private val GEOPORTAIL_PLAN_IGN =
+            object :
+                OnlineTileSourceBase(
+                    "Plan IGN",
+                    0,
+                    19,
+                    256,
+                    ".png",
+                    arrayOf("$GEOPORTAIL_WMTS&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&FORMAT=image/png"),
+                    "IGN-F/Géoportail",
+                    GEOPORTAIL_POLICY,
+                ) {
+                override fun getTileURLString(pMapTileIndex: Long): String = geoportailTileUrl(baseUrl, pMapTileIndex)
+            }
+
+        private val GEOPORTAIL_ORTHO =
+            object :
+                OnlineTileSourceBase(
+                    "IGN Photos aériennes",
+                    0,
+                    19,
+                    256,
+                    ".jpg",
+                    arrayOf("$GEOPORTAIL_WMTS&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&FORMAT=image/jpeg"),
+                    "IGN-F/Géoportail",
+                    GEOPORTAIL_POLICY,
+                ) {
+                override fun getTileURLString(pMapTileIndex: Long): String = geoportailTileUrl(baseUrl, pMapTileIndex)
+            }
+
         /** WMS TILE SERVER More research is required to get this to function correctly with overlays */
         val NOAA_RADAR_WMS =
             NOAAWmsTileSource(
@@ -128,6 +188,9 @@ class CustomTileSource {
         /** Source for each available [ITileSource] and their display names. */
         val mTileSources: Map<ITileSource, String> =
             mapOf(
+                // Listed first: this fork targets hiking in French Guiana, where the IGN maps are the reference.
+                GEOPORTAIL_PLAN_IGN to "Plan IGN",
+                GEOPORTAIL_ORTHO to "IGN Photos aériennes",
                 MAPNIK to "OpenStreetMap",
                 USGS_TOPO to "USGS TOPO",
                 OPEN_TOPO to "Open TOPO",

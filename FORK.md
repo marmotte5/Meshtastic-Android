@@ -20,6 +20,33 @@ fine for personal use. They must be changed before any distribution beyond that.
 | 3 | Bluetooth-only connections | The transport selector is hidden and the Connections pane is pinned to BLE. | No — upstream deliberately supports three transports. |
 | 4 | Compass shortcut on the map | A map toolbar button opens the existing compass straight onto the favourite node. | Possibly — the `openCompass` route flag is generic; the map button is opinionated. |
 | 5 | Map control legibility | Map buttons pin an explicit 44dp touch target and a 26dp glyph. | **Yes** — it brings the controls up to the project's own documented minimum. |
+| 6 | IGN Géoportail tile sources (fdroid) | Plan IGN and IGN aerial imagery added to the osmdroid map, listed first. | Possibly — keyless public sources, but France-specific. |
+
+### 6. IGN Géoportail tile sources, and why the map is moving to osmdroid
+
+On-device testing settled a question left open since the start of this fork: **the Google flavor renders nothing at all
+without a valid `MAPS_API_KEY`** — not just Google's own base tiles, but every `TileOverlay`, which is how both the
+imported MBTiles map and any custom online source are drawn. The earlier assumption, that switching the base map to
+`MapType.NONE` made the key irrelevant, is wrong.
+
+The evidence: with the placeholder key the map shows the Google logo and scale bar but no tiles; adding IGN Géoportail
+as a custom URL source renders nothing either, while the exact same tile URL fetched directly returns a valid PNG. So
+the URL is good and the SDK is the blocker.
+
+That leaves two ways out. A real Maps API key is free at this usage (10,000 map loads/month, far above two hikers) but
+requires a Google Cloud billing account with a payment card. The alternative is osmdroid, already used by the `fdroid`
+flavor, which needs no key at all and reads both MBTiles archives and WMTS sources natively — a better fit for an
+offline-first map than Google Maps turned out to be.
+
+This fork takes the osmdroid route. Step one, here: Plan IGN and IGN aerial imagery as keyless WMTS sources, listed
+first so the app opens on them.
+
+Note for anyone with an existing install: `MapPrefs.mapStyle` stores a positional index into `mTileSources`, and
+inserting two entries at the front shifts the saved value. A previously selected style will come back as a different
+one, once.
+
+Still to come: porting the MBTiles import — which lives only in the Google flavor — onto osmdroid, and the compass
+shortcut with it.
 
 ### 4. Compass shortcut on the map
 
