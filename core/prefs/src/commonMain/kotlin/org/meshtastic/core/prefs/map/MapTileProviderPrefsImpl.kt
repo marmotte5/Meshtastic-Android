@@ -49,8 +49,25 @@ class MapTileProviderPrefsImpl(private val dataStore: MapTileProviderDataStore, 
         }
     }
 
+    override val offlineMapUri: Flow<String?> = dataStore.data.map { it[KEY_OFFLINE_MAP_URI_PREF] }
+
+    override fun setOfflineMapUri(uri: String?) {
+        scope.launch {
+            dataStore.edit { prefs ->
+                if (uri == null) {
+                    prefs.remove(KEY_OFFLINE_MAP_URI_PREF)
+                } else {
+                    prefs[KEY_OFFLINE_MAP_URI_PREF] = uri
+                }
+            }
+        }
+    }
+
     companion object {
         const val KEY_CUSTOM_PROVIDERS = "custom_tile_providers"
         val KEY_CUSTOM_PROVIDERS_PREF = stringPreferencesKey(KEY_CUSTOM_PROVIDERS)
+
+        const val KEY_OFFLINE_MAP_URI = "offline_map_uri"
+        val KEY_OFFLINE_MAP_URI_PREF = stringPreferencesKey(KEY_OFFLINE_MAP_URI)
     }
 }

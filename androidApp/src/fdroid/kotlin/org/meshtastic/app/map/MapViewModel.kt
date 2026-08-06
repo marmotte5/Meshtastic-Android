@@ -16,18 +16,24 @@
  */
 package org.meshtastic.app.map
 
+import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import co.touchlab.kermit.Logger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.core.annotation.KoinViewModel
+import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.Node
 import org.meshtastic.core.repository.MapCameraPosition
 import org.meshtastic.core.repository.MapPrefs
+import org.meshtastic.core.repository.MapTileProviderPrefs
 import org.meshtastic.core.repository.NodeRepository
 import org.meshtastic.core.repository.NotificationPrefs
 import org.meshtastic.core.repository.PacketRepository
@@ -35,6 +41,7 @@ import org.meshtastic.core.repository.RadioConfigRepository
 import org.meshtastic.core.repository.RadioController
 import org.meshtastic.core.ui.viewmodel.stateInWhileSubscribed
 import org.meshtastic.feature.map.BaseMapViewModel
+import java.io.File
 import java.io.InputStream
 
 @Suppress("LongParameterList")
@@ -47,6 +54,9 @@ class MapViewModel(
     radioConfigRepository: RadioConfigRepository,
     notificationPrefs: NotificationPrefs,
     private val mapLayersManager: MapLayersManager,
+    private val application: Application,
+    private val dispatchers: CoroutineDispatchers,
+    private val mapTileProviderPrefs: MapTileProviderPrefs,
     savedStateHandle: SavedStateHandle,
 ) : BaseMapViewModel(
     mapPrefs,
@@ -84,6 +94,62 @@ class MapViewModel(
         set(value) {
             mapPrefs.setMapStyle(value)
         }
+
+    // ── Offline map archive ──────────────────────────────────────────────────────────────────
+
+    /**
+     * The imported `.mbtiles` archive, or null while none is stored.
+     *
+     * `null` also covers "not read back yet", which is why the flow is not seeded with a value: acting on a placeholder
+     * would drop the offline map on every cold start, the exact failure this fork already fixed once on the Google map.
+     */
+    val offlineMapFile: StateFlow<File?> =
+        mapTileProviderPrefs.offlineMapUri
+            .map { uri -> uri?.let(::offlineFileFor)?.takeIf { it.exists() } }
+            .stateInWhileSubscribed(initialValue = null)
+
+    /**
+     * Copies [uri] into app storage and records it as the offline map, replacing any previous one.
+     *
+     * Copied rather than referenced: a content:// URI from the file picker is a temporary grant that will not survive a
+     * restart, and the whole point is that the map is still there after one.
+     */
+    fun importOfflineMap(uri: Uri) {
+        viewModelScope.launch {
+            val imported =
+                withContext(dispatchers.io) {
+                    runCatching {
+                        val directory = File(application.filesDir, OFFLINE_MAP_DIR).apply { mkdirs() }
+                        val destination = File(directory, OFFLINE_MAP_FILE)
+                        application.contentResolver.openInputStream(uri)?.use { input ->
+                            destination.outputStream().use { output -> input.copyTo(output) }
+                        } ?: return@runCatching null
+                        destination
+                    }
+                        .onFailure { Logger.withTag("MapViewModel").e(it) { "Could not import offline map" } }
+                        .getOrNull()
+                }
+            if (imported != null) {
+                mapTileProviderPrefs.setOfflineMapUri(imported.absolutePath)
+            }
+        }
+    }
+
+    /** Forgets the offline map and deletes the copy taken at import time. */
+    fun removeOfflineMap() {
+        viewModelScope.launch {
+            val current = offlineMapFile.value
+            mapTileProviderPrefs.setOfflineMapUri(null)
+            withContext(dispatchers.io) { current?.delete() }
+        }
+    }
+
+    private fun offlineFileFor(storedPath: String): File = File(storedPath)
+
+    private companion object {
+        const val OFFLINE_MAP_DIR = "offline_map"
+        const val OFFLINE_MAP_FILE = "offline.mbtiles"
+    }
 
     /** Imported overlay layers; owned by the flavor-neutral [MapLayersManager] and drawn on the OSMdroid map. */
     val mapLayers: StateFlow<List<MapLayerItem>> = mapLayersManager.mapLayers

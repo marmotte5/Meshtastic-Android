@@ -46,6 +46,7 @@ import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
@@ -126,7 +127,10 @@ import org.meshtastic.core.resources.map_download_complete
 import org.meshtastic.core.resources.map_download_errors
 import org.meshtastic.core.resources.map_download_region
 import org.meshtastic.core.resources.map_node_popup_details
+import org.meshtastic.core.resources.map_offline_import
+import org.meshtastic.core.resources.map_offline_imported
 import org.meshtastic.core.resources.map_offline_manager
+import org.meshtastic.core.resources.map_offline_remove
 import org.meshtastic.core.resources.map_purge_fail
 import org.meshtastic.core.resources.map_purge_success
 import org.meshtastic.core.resources.map_style_selection
@@ -301,6 +305,12 @@ fun MapView(
     val locationPermission = rememberLocationPermissionState()
     var triggerLocationToggleAfterPermission by remember { mutableStateOf(false) }
 
+    val offlineMapFile by mapViewModel.offlineMapFile.collectAsStateWithLifecycle()
+    val offlineMapPicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let(mapViewModel::importOfflineMap)
+        }
+
     fun loadOnlineTileSourceBase(): ITileSource {
         val id = mapViewModel.mapStyleId
         Logger.d { "mapStyleId from prefs: $id" }
@@ -321,6 +331,23 @@ fun MapView(
             tileSource = loadOnlineTileSourceBase(),
         )
     var hasAppliedInitialNodeBounds by remember { mutableStateOf(initialCameraPosition != null) }
+
+    // Offline archive drawn above the base tiles but below everything else: index 0 keeps it under the node markers,
+    // waypoints and clusters, which are appended later and must stay visible on top of it.
+    DisposableEffect(map, offlineMapFile) {
+        val overlay = offlineMapFile?.let { archive -> createOfflineMapOverlay(context, archive) }
+        if (overlay != null) {
+            map.overlays.add(0, overlay)
+            map.invalidate()
+        }
+        onDispose {
+            if (overlay != null) {
+                map.overlays.remove(overlay)
+                overlay.onDetach(map)
+                map.invalidate()
+            }
+        }
+    }
 
     LaunchedEffect(nodes, hasAppliedInitialNodeBounds) {
         val nodePoints = nodes.filter { it.validPosition != null }.map { GeoPoint(it.latitude, it.longitude) }
@@ -872,11 +899,14 @@ fun MapView(
     if (showMapStyleDialog) {
         MapStyleDialog(
             selectedMapStyle = mapViewModel.mapStyleId,
+            hasOfflineMap = offlineMapFile != null,
             onDismiss = { showMapStyleDialog = false },
             onSelectMapStyle = {
                 mapViewModel.mapStyleId = it
                 map.setTileSource(loadOnlineTileSourceBase())
             },
+            onImportOfflineMap = { offlineMapPicker.launch(arrayOf("*/*")) },
+            onRemoveOfflineMap = mapViewModel::removeOfflineMap,
         )
     }
 
@@ -1162,7 +1192,14 @@ private fun FdroidMainMapFilterDropdown(
 }
 
 @Composable
-private fun MapStyleDialog(selectedMapStyle: Int, onDismiss: () -> Unit, onSelectMapStyle: (Int) -> Unit) {
+private fun MapStyleDialog(
+    selectedMapStyle: Int,
+    hasOfflineMap: Boolean,
+    onDismiss: () -> Unit,
+    onSelectMapStyle: (Int) -> Unit,
+    onImportOfflineMap: () -> Unit,
+    onRemoveOfflineMap: () -> Unit,
+) {
     val selected = remember { mutableIntStateOf(selectedMapStyle) }
 
     MapsDialog(onDismiss = onDismiss) {
@@ -1173,6 +1210,32 @@ private fun MapStyleDialog(selectedMapStyle: Int, onDismiss: () -> Unit, onSelec
                 onClick = {
                     selected.intValue = index
                     onSelectMapStyle(index)
+                    onDismiss()
+                },
+            )
+        }
+
+        // The offline archive is not one of the styles above: it draws on top of whichever is selected, so it is
+        // listed apart, as a state to load or clear rather than a choice to make.
+        HorizontalDivider()
+        if (hasOfflineMap) {
+            ListItem(
+                text = stringResource(Res.string.map_offline_imported),
+                trailingIcon = MeshtasticIcons.Check,
+                onClick = {},
+            )
+            ListItem(
+                text = stringResource(Res.string.map_offline_remove),
+                onClick = {
+                    onRemoveOfflineMap()
+                    onDismiss()
+                },
+            )
+        } else {
+            ListItem(
+                text = stringResource(Res.string.map_offline_import),
+                onClick = {
+                    onImportOfflineMap()
                     onDismiss()
                 },
             )

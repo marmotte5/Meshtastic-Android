@@ -314,6 +314,17 @@ interface MapTileProviderPrefs {
     val customTileProviders: Flow<String?>
 
     fun setCustomTileProviders(providers: String?)
+
+    /**
+     * File URI of the imported offline map archive, or null when none has been imported.
+     *
+     * One archive, not a list: the offline map is drawn as a layer above whatever base map is active, so there is
+     * nothing to choose between. Emitted only once read back from storage, for the same reason as
+     * [customTileProviders].
+     */
+    val offlineMapUri: Flow<String?>
+
+    fun setOfflineMapUri(uri: String?)
 }
 
 /** Reactive interface for radio settings. */
