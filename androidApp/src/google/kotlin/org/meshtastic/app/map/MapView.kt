@@ -146,6 +146,8 @@ import org.meshtastic.core.resources.heading
 import org.meshtastic.core.resources.latitude
 import org.meshtastic.core.resources.longitude
 import org.meshtastic.core.resources.manage_map_layers
+import org.meshtastic.core.resources.map_label_layers
+import org.meshtastic.core.resources.map_label_style
 import org.meshtastic.core.resources.map_tile_source
 import org.meshtastic.core.resources.position
 import org.meshtastic.core.resources.sats
@@ -888,7 +890,7 @@ fun MapView(
             }
 
         MapControlsOverlay(
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
             onToggleFilterMenu = { mapFilterMenuExpanded = true },
             filterDropdownContent = {
                 if (mode is GoogleMapMode.NodeTrack) {
@@ -910,6 +912,7 @@ fun MapView(
                     MapButton(
                         icon = MeshtasticIcons.Map,
                         contentDescription = stringResource(Res.string.map_tile_source),
+label = stringResource(Res.string.map_label_style),
                         onClick = { mapTypeMenuExpanded = true },
                     )
                     MapTypeDropdown(
@@ -927,6 +930,7 @@ fun MapView(
                 MapButton(
                     icon = MeshtasticIcons.Layers,
                     contentDescription = stringResource(Res.string.manage_map_layers),
+label = stringResource(Res.string.map_label_layers),
                     onClick = { showLayersBottomSheet = true },
                 )
             },

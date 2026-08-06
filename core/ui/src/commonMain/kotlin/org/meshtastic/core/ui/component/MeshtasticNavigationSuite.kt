@@ -91,7 +91,9 @@ fun MeshtasticNavigationSuite(
     val topLevelDestination = TopLevelDestination.fromNavKey(currentTabRoute)
 
     val layoutType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(adaptiveInfo).coerceNavigationType()
-    val showLabels = layoutType == NavigationSuiteType.NavigationRail
+    // Always captioned: an icon-only bar assumes the user already knows what each destination is, which is exactly
+    // the assumption this fork cannot make.
+    val showLabels = true
 
     NavigationSuiteScaffold(
         modifier = modifier,
