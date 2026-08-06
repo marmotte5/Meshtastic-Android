@@ -117,7 +117,6 @@ import org.meshtastic.core.resources.geofence_box_author_hint_viewport
 import org.meshtastic.core.resources.getString
 import org.meshtastic.core.resources.last_heard_filter_label
 import org.meshtastic.core.resources.location_disabled
-import org.meshtastic.core.resources.manage_map_layers
 import org.meshtastic.core.resources.map_cache_info
 import org.meshtastic.core.resources.map_cache_manager
 import org.meshtastic.core.resources.map_cache_size
@@ -126,7 +125,6 @@ import org.meshtastic.core.resources.map_clear_tiles
 import org.meshtastic.core.resources.map_download_complete
 import org.meshtastic.core.resources.map_download_errors
 import org.meshtastic.core.resources.map_download_region
-import org.meshtastic.core.resources.map_label_layers
 import org.meshtastic.core.resources.map_label_style
 import org.meshtastic.core.resources.map_node_popup_details
 import org.meshtastic.core.resources.map_offline_import
@@ -148,7 +146,6 @@ import org.meshtastic.core.ui.component.BasicListItem
 import org.meshtastic.core.ui.component.ListItem
 import org.meshtastic.core.ui.icon.Check
 import org.meshtastic.core.ui.icon.Favorite
-import org.meshtastic.core.ui.icon.Layers
 import org.meshtastic.core.ui.icon.Lens
 import org.meshtastic.core.ui.icon.Map
 import org.meshtastic.core.ui.icon.MeshtasticIcons
@@ -264,6 +261,7 @@ fun MapView(
     modifier: Modifier = Modifier,
     mapViewModel: MapViewModel = koinViewModel(),
     navigateToNodeDetails: (Int) -> Unit,
+    navigateToNodeCompass: (Int) -> Unit = navigateToNodeDetails,
 ) {
     var mapFilterExpanded by remember { mutableStateOf(false) }
 
@@ -323,6 +321,11 @@ fun MapView(
     }
 
     val nodes by mapViewModel.nodes.collectAsStateWithLifecycle()
+
+    // Favourite node the compass shortcut points at. Marking the companion's node as a favourite is the whole setup —
+    // no hard-coded node number, and it stays changeable in the field. Needs a known position to give a bearing.
+    val favoriteNodeToFind =
+        remember(nodes) { nodes.firstOrNull { node -> node.isFavorite && node.validPosition != null } }
     val initialCameraState by mapViewModel.initialCameraState.collectAsStateWithLifecycle()
     if (initialCameraState is InitialCameraState.Loading) return
     val initialCameraPosition = (initialCameraState as InitialCameraState.Ready).position
@@ -848,6 +851,12 @@ fun MapView(
             } else {
                 MapControlsOverlay(
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                    // Same rule as the Google map: only offered once a favourite node has a known position, so the
+                    // button never appears as a control that does nothing. See FORK.md.
+                    onFindFavoriteClick = favoriteNodeToFind?.let { node -> { navigateToNodeCompass(node.num) } },
+                    // No filter button either: the node filters go unused here, and the toolbar is meant to be read at
+                    // a glance. The dropdown is still wired, so flipping this back on restores it.
+                    showFilter = false,
                     onToggleFilterMenu = { mapFilterExpanded = true },
                     filterDropdownContent = {
                         FdroidMainMapFilterDropdown(
@@ -865,14 +874,9 @@ fun MapView(
                             onClick = { showMapStyleDialog = true },
                         )
                     },
-                    layersContent = {
-                        MapButton(
-                            icon = MeshtasticIcons.Layers,
-                            contentDescription = stringResource(Res.string.manage_map_layers),
-                            label = stringResource(Res.string.map_label_layers),
-                            onClick = { showLayersBottomSheet = true },
-                        )
-                    },
+                    // No layers button: KML/GeoJSON overlays go unused here, and every control removed is one less
+                    // thing to read on a toolbar meant to be understood at a glance. The sheet itself is untouched,
+                    // so restoring the button is a one-line change. See FORK.md.
                     // Hands node/channel-derived params to the hosted Site Planner and imports the returned coverage.
                     onSitePlannerClick =
                     if (sitePlannerAvailable()) {

@@ -91,6 +91,7 @@ fun MapControlsOverlay(
     isRefreshing: Boolean = false,
     onRefresh: () -> Unit = {},
     onFindFavoriteClick: (() -> Unit)? = null,
+    showFilter: Boolean = true,
 ) {
     HorizontalFloatingToolbar(
         expanded = true,
@@ -114,14 +115,16 @@ fun MapControlsOverlay(
         }
 
         // Filter button + dropdown
-        Box {
-            MapButton(
-                icon = MeshtasticIcons.Tune,
-                contentDescription = stringResource(Res.string.map_filter),
-                label = stringResource(Res.string.map_label_filter),
-                onClick = onToggleFilterMenu,
-            )
-            filterDropdownContent()
+        if (showFilter) {
+            Box {
+                MapButton(
+                    icon = MeshtasticIcons.Tune,
+                    contentDescription = stringResource(Res.string.map_filter),
+                    label = stringResource(Res.string.map_label_filter),
+                    onClick = onToggleFilterMenu,
+                )
+                filterDropdownContent()
+            }
         }
 
         // Map type selector (flavor-specific)

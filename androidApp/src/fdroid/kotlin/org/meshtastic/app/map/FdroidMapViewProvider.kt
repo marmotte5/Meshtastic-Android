@@ -27,7 +27,6 @@ import org.meshtastic.core.ui.util.MapViewProvider
 @Single
 class FdroidMapViewProvider : MapViewProvider {
     @Composable
-    // navigateToNodeCompass is accepted for interface parity; the osmdroid map has no compass shortcut button yet.
     override fun MapView(
         modifier: Modifier,
         navigateToNodeDetails: (Int) -> Unit,
@@ -40,6 +39,7 @@ class FdroidMapViewProvider : MapViewProvider {
             modifier = modifier,
             mapViewModel = mapViewModel,
             navigateToNodeDetails = navigateToNodeDetails,
+            navigateToNodeCompass = navigateToNodeCompass,
         )
     }
 }
