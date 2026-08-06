@@ -118,6 +118,8 @@ import org.meshtastic.core.resources.getString
 import org.meshtastic.core.resources.last_heard_filter_label
 import org.meshtastic.core.resources.location_disabled
 import org.meshtastic.core.resources.manage_map_layers
+import org.meshtastic.core.resources.map_label_layers
+import org.meshtastic.core.resources.map_label_style
 import org.meshtastic.core.resources.map_cache_info
 import org.meshtastic.core.resources.map_cache_manager
 import org.meshtastic.core.resources.map_cache_size
@@ -845,7 +847,7 @@ fun MapView(
                 )
             } else {
                 MapControlsOverlay(
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                     onToggleFilterMenu = { mapFilterExpanded = true },
                     filterDropdownContent = {
                         FdroidMainMapFilterDropdown(
@@ -859,6 +861,7 @@ fun MapView(
                         MapButton(
                             icon = MeshtasticIcons.Map,
                             contentDescription = stringResource(Res.string.map_style_selection),
+label = stringResource(Res.string.map_label_style),
                             onClick = { showMapStyleDialog = true },
                         )
                     },
@@ -866,6 +869,7 @@ fun MapView(
                         MapButton(
                             icon = MeshtasticIcons.Layers,
                             contentDescription = stringResource(Res.string.manage_map_layers),
+label = stringResource(Res.string.map_label_layers),
                             onClick = { showLayersBottomSheet = true },
                         )
                     },

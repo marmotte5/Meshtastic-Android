@@ -18,9 +18,11 @@
 
 package org.meshtastic.feature.map.component
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingToolbarDefaults
@@ -34,6 +36,14 @@ import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.compass_find_favorite
 import org.meshtastic.core.resources.map_filter
+import org.meshtastic.core.resources.map_label_coverage
+import org.meshtastic.core.resources.map_label_filter
+import org.meshtastic.core.resources.map_label_find
+import org.meshtastic.core.resources.map_label_layers
+import org.meshtastic.core.resources.map_label_north
+import org.meshtastic.core.resources.map_label_position
+import org.meshtastic.core.resources.map_label_refresh
+import org.meshtastic.core.resources.map_label_style
 import org.meshtastic.core.resources.orient_north
 import org.meshtastic.core.resources.refresh
 import org.meshtastic.core.resources.site_planner
@@ -86,7 +96,9 @@ fun MapControlsOverlay(
 ) {
     HorizontalFloatingToolbar(
         expanded = true,
-        modifier = modifier,
+        // Scrollable because the captions widen every control: a fully-populated toolbar no longer fits a narrow
+        // screen, and silently clipping the last buttons would hide the ones that matter most.
+        modifier = modifier.horizontalScroll(rememberScrollState()),
         colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
     ) {
         // Compass
@@ -98,6 +110,7 @@ fun MapControlsOverlay(
             MapButton(
                 icon = MeshtasticIcons.Route,
                 contentDescription = stringResource(Res.string.compass_find_favorite),
+                label = stringResource(Res.string.map_label_find),
                 onClick = onClick,
             )
         }
@@ -107,6 +120,7 @@ fun MapControlsOverlay(
             MapButton(
                 icon = MeshtasticIcons.Tune,
                 contentDescription = stringResource(Res.string.map_filter),
+                label = stringResource(Res.string.map_label_filter),
                 onClick = onToggleFilterMenu,
             )
             filterDropdownContent()
@@ -123,6 +137,7 @@ fun MapControlsOverlay(
             MapButton(
                 icon = MeshtasticIcons.CellTower,
                 contentDescription = stringResource(Res.string.site_planner),
+                label = stringResource(Res.string.map_label_coverage),
                 onClick = onClick,
             )
         }
@@ -137,6 +152,7 @@ fun MapControlsOverlay(
                 MapButton(
                     icon = MeshtasticIcons.Refresh,
                     contentDescription = stringResource(Res.string.refresh),
+                    label = stringResource(Res.string.map_label_refresh),
                     onClick = onRefresh,
                 )
             }
@@ -146,6 +162,7 @@ fun MapControlsOverlay(
         MapButton(
             icon = if (isLocationTrackingEnabled) MeshtasticIcons.LocationDisabled else MeshtasticIcons.MyLocation,
             contentDescription = stringResource(Res.string.toggle_my_position),
+            label = stringResource(Res.string.map_label_position),
             onClick = onToggleLocationTracking,
         )
     }
@@ -166,6 +183,7 @@ private fun CompassButton(onClick: () -> Unit, bearing: Float, isFollowing: Bool
         icon = MeshtasticIcons.MapCompass,
         iconTint = iconTint,
         contentDescription = stringResource(Res.string.orient_north),
+        label = stringResource(Res.string.map_label_north),
         onClick = onClick,
     )
 }

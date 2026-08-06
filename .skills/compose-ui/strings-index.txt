@@ -951,6 +951,14 @@ map_download_complete
 map_download_errors
 map_download_region
 map_filter
+map_label_coverage
+map_label_filter
+map_label_find
+map_label_layers
+map_label_north
+map_label_position
+map_label_refresh
+map_label_style
 map_layer_formats
 map_node_popup_details
 map_offline_import

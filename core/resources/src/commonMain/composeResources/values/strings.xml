@@ -984,6 +984,14 @@
     <string name="map_download_errors">Download complete with %1$d errors</string>
     <string name="map_download_region">Download Region</string>
     <string name="map_filter">Map Filter\n</string>
+    <string name="map_label_coverage">Coverage</string>
+    <string name="map_label_filter">Filter</string>
+    <string name="map_label_find">Find</string>
+    <string name="map_label_layers">Layers</string>
+    <string name="map_label_north">North</string>
+    <string name="map_label_position">Me</string>
+    <string name="map_label_refresh">Refresh</string>
+    <string name="map_label_style">Map</string>
     <string name="map_layer_formats">Map layers support .kml, .kmz, or GeoJSON formats.</string>
     <string name="map_node_popup_details">%1$s&lt;br&gt;Last heard: %2$s&lt;br&gt;Last position: %3$s&lt;br&gt;Battery: %4$s</string>
     <string name="map_offline_import">Import offline map (.mbtiles)</string>
