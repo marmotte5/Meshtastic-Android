@@ -140,7 +140,12 @@ fun isMessageStatusRetryable(status: MessageStatus?, routingError: Int, isDirect
         else -> true
     }
 
-private val nonRetryableMessageRoutingErrors = setOf(Routing.Error.NO_CHANNEL.value, Routing.Error.TOO_LARGE.value)
+/**
+ * Routing errors that resending cannot fix: the message has nowhere valid to go, or is too big to ever fit. Public so
+ * the automatic retry sweep filters on the same set the manual "resend" button does, rather than growing a second,
+ * drifting notion of which failures are worth another attempt.
+ */
+val nonRetryableMessageRoutingErrors = setOf(Routing.Error.NO_CHANNEL.value, Routing.Error.TOO_LARGE.value)
 
 data class Message(
     val uuid: Long,

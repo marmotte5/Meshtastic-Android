@@ -21,6 +21,14 @@ fine for personal use. They must be changed before any distribution beyond that.
 | 4 | Compass shortcut on the map | A map toolbar button opens the existing compass straight onto the favourite node. | Possibly — the `openCompass` route flag is generic; the map button is opinionated. |
 | 5 | Map control legibility | Map buttons pin an explicit 44dp touch target and a 26dp glyph. | **Yes** — it brings the controls up to the project's own documented minimum. |
 | 6 | IGN Géoportail tile sources (fdroid) | Plan IGN and IGN aerial imagery added to the osmdroid map, listed first. | Possibly — keyless public sources, but France-specific. |
+| 7 | MBTiles as an overlay (fdroid) | The imported archive draws above the base map, transparent where it has no tile, instead of replacing it. | Possibly — the layering is generic; "always on top" is a fork choice. |
+| 8 | 24-hour position tracks | Recent positions of yourself and favourites are drawn as coloured lines on the map. | Possibly — useful generally, but the fixed 24h window is opinionated. |
+| 9 | Hard-coded landmarks | Four fixed camps and trailheads for this trip are always on the map, with bearing and distance. | No — trip-specific data compiled into the app. |
+| 10 | French map and navigation labels | Map controls and the navigation bar carry captions, in French, at the bottom of the screen. | No — upstream is localised through Crowdin, not hard-coded strings. |
+| 11 | Morpho branding and launcher icon | App name and icon replaced. | No — fork identity. |
+| 12 | LeakCanary removed | The debug build is the field build here, so the leak watcher is dead weight. | No — upstream wants it in debug builds. |
+| 13 | Alarm-stream sound for favourites | A favourite's message plays on the alarm stream when the screen is off. | No — deliberately louder than a normal notification. |
+| 14 | Automatic retry of undelivered messages | A failed direct message to a favourite is resent when that node is heard from again. | Possibly — see below; the mechanism is general, the favourites-only scope is a fork choice. |
 
 ### 6. IGN Géoportail tile sources, and why the map is moving to osmdroid
 
@@ -136,3 +144,41 @@ Trade-off, stated plainly: while an MBTiles provider exists, a deliberate switch
 a restart — the offline layer wins again on the next launch. That is intended here (the app must always come up usable
 in the forest). To soften it, drop the `offlineProvider` branch in `restoreMapSelection()`; restoring an explicit saved
 selection keeps working without it.
+
+### 14. Automatic retry of undelivered messages
+
+Upstream already retries the leg it owns. `SendMessageWorker` keeps trying until the packet is handed to your own
+radio, so a phone with Bluetooth off or a radio out of reach recovers on its own. Once the radio accepts the packet the
+worker marks it `ENROUTE` and stops — whether it ever reached the recipient is the mesh's business, reported later as
+an ack or a routing error.
+
+Nothing retried that second leg. On a walk where two people separate for hours it is the common failure, not the rare
+one, and the only recovery was noticing the red icon and pressing resend by hand.
+
+`UndeliveredMessageRetry` (`core/service`, `commonMain`) watches `lastHeard` on favourite nodes. That value advances
+whenever anything at all arrives from a node, so an advance is the mesh confirming a path exists *right now* — which is
+the only moment a resend is worth spending airtime on. Polling on a timer would spend it at every other moment too.
+
+Choices worth stating:
+
+- **The original packet id is reused.** Mesh nodes discard ids they have already seen, so a message that did arrive but
+  whose acknowledgement was lost is silently ignored by the recipient rather than shown twice. Minting a fresh id — what
+  the manual resend button does, by deleting the row and sending anew — would deliver the duplicate.
+- **Retries are unbounded in count, bounded in time.** A message does not stop mattering because it failed five times,
+  so there is no attempt cap; but after seven days it has been overtaken by whatever was said face to face, so it is
+  dropped. The same bound keeps the sweep — which runs on every reappearance — off the full message history.
+- **At most one attempt per message per 30 minutes**, so a node flickering in and out of range cannot turn into a burst
+  of transmissions on a slow LoRa preset.
+- **Only `ERROR`, plus `ENROUTE` older than 30 minutes.** The first is the mesh reporting failure; the second is the
+  mesh reporting nothing at all, which is what losing the radio mid-send looks like. `DELIVERED`-but-unconfirmed direct
+  messages are deliberately left alone: upstream counts them retryable for a human pressing the button, but resending
+  all of them automatically would be a lot of duplicate traffic for little gain.
+- **Attempt times are held in memory, not persisted.** Persisting them would buy only the suppression of one early
+  attempt after a restart, at the cost of a schema migration on the table holding the message history.
+- **Favourites only**, so a busy mesh cannot enlist the app into replaying traffic at every node it hears.
+
+`nonRetryableMessageRoutingErrors` in `core/model` was made public rather than duplicated, so the automatic sweep and
+the manual resend button agree on which failures are permanent.
+
+Upstreamable in principle — the mechanism is not fork-specific and the gap it fills is real for anyone whose contacts
+go out of range. The favourites-only scope and the fixed intervals would need to become settings first.

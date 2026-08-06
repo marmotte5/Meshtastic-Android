@@ -351,6 +351,21 @@ interface PacketDao {
     )
     suspend fun getAllDataPackets(): List<DataPacket>
 
+    // Packets from [sentSince] onwards whose routing error still leaves room for another delivery attempt, oldest
+    // first. Permanently undeliverable ones are excluded here in SQL because routing_error is a real column; delivery
+    // status is not — it lives inside the `data` JSON blob — so callers filter that in Kotlin, as getAllDataPackets
+    // above does. The received_time bound keeps this off the full history: it runs every time a node is heard from.
+    @Query(
+        """
+    SELECT * FROM packet
+    WHERE (myNodeNum = 0 OR myNodeNum = (SELECT myNodeNum FROM my_node))
+    AND received_time >= :sentSince
+    AND routing_error NOT IN (:permanentRoutingErrors)
+    ORDER BY received_time ASC
+    """,
+    )
+    suspend fun getPacketsWithRetryableRoutingError(sentSince: Long, permanentRoutingErrors: Set<Int>): List<Packet>
+
     @Query(
         """
     SELECT * FROM packet
