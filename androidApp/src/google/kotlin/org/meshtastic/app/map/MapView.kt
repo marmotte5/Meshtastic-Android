@@ -912,7 +912,7 @@ fun MapView(
                     MapButton(
                         icon = MeshtasticIcons.Map,
                         contentDescription = stringResource(Res.string.map_tile_source),
-label = stringResource(Res.string.map_label_style),
+                        label = stringResource(Res.string.map_label_style),
                         onClick = { mapTypeMenuExpanded = true },
                     )
                     MapTypeDropdown(
@@ -930,7 +930,7 @@ label = stringResource(Res.string.map_label_style),
                 MapButton(
                     icon = MeshtasticIcons.Layers,
                     contentDescription = stringResource(Res.string.manage_map_layers),
-label = stringResource(Res.string.map_label_layers),
+                    label = stringResource(Res.string.map_label_layers),
                     onClick = { showLayersBottomSheet = true },
                 )
             },
