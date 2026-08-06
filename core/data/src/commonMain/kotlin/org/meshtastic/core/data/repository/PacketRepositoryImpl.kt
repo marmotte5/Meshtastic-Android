@@ -40,6 +40,7 @@ import org.meshtastic.core.model.MessageStatus
 import org.meshtastic.core.model.Node
 import org.meshtastic.core.model.NodeAddress
 import org.meshtastic.core.model.Reaction
+import org.meshtastic.core.model.nonRetryableMessageRoutingErrors
 import org.meshtastic.proto.ChannelSettings
 import org.meshtastic.proto.PortNum
 import org.meshtastic.core.database.entity.ContactSettings as ContactSettingsEntity
@@ -111,6 +112,14 @@ class PacketRepositoryImpl(private val dbManager: DatabaseProvider, private val 
 
     override suspend fun getQueuedPackets(): List<DataPacket> = withContext(dispatchers.io) {
         dbManager.currentDb.value.packetDao().getAllDataPackets().filter { it.status == MessageStatus.QUEUED }
+    }
+
+    override suspend fun getUndeliveredPackets(sentSince: Long): List<DataPacket> = withContext(dispatchers.io) {
+        dbManager.currentDb.value
+            .packetDao()
+            .getPacketsWithRetryableRoutingError(sentSince, nonRetryableMessageRoutingErrors)
+            .map { it.data }
+            .filter { it.status in UNDELIVERED_STATUSES }
     }
 
     suspend fun insertRoomPacket(packet: RoomPacket) {
@@ -492,5 +501,14 @@ class PacketRepositoryImpl(private val dbManager: DatabaseProvider, private val 
     companion object {
         private const val CONTACTS_PAGE_SIZE = 30
         private const val MESSAGES_PAGE_SIZE = 50
+
+        /**
+         * Delivery states that leave a message unaccounted for.
+         *
+         * [MessageStatus.ERROR] is the mesh saying it could not deliver. [MessageStatus.ENROUTE] is the mesh saying
+         * nothing at all — the packet left the phone and neither an ack nor a nak ever came back, which is what a radio
+         * going out of range mid-send looks like from here.
+         */
+        private val UNDELIVERED_STATUSES = setOf(MessageStatus.ERROR, MessageStatus.ENROUTE)
     }
 }

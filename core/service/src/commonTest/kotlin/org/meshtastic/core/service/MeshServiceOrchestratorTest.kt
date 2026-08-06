@@ -41,8 +41,10 @@ import org.meshtastic.core.repository.MeshConfigHandler
 import org.meshtastic.core.repository.MeshConnectionManager
 import org.meshtastic.core.repository.MeshMessageProcessor
 import org.meshtastic.core.repository.MeshNotificationManager
+import org.meshtastic.core.repository.MeshWorkerManager
 import org.meshtastic.core.repository.NodeManager
 import org.meshtastic.core.repository.NodeRepository
+import org.meshtastic.core.repository.PacketRepository
 import org.meshtastic.core.repository.RadioInterfaceService
 import org.meshtastic.core.repository.RadioSessionContext
 import org.meshtastic.core.repository.ReceivedRadioFrame
@@ -58,6 +60,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Clock
 
 class MeshServiceOrchestratorTest {
 
@@ -78,6 +81,8 @@ class MeshServiceOrchestratorTest {
     private val nodeRepository: NodeRepository = mock(MockMode.autofill)
     private val databaseManager: DatabaseManager = mock(MockMode.autofill)
     private val connectionManager: MeshConnectionManager = mock(MockMode.autofill)
+    private val packetRepository: PacketRepository = mock(MockMode.autofill)
+    private val workerManager: MeshWorkerManager = mock(MockMode.autofill)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val testDispatcher = UnconfinedTestDispatcher()
@@ -119,6 +124,7 @@ class MeshServiceOrchestratorTest {
         every { takServerManager.isRunning } returns takRunningFlow
         every { takServerManager.inboundMessages } returns MutableSharedFlow()
         every { nodeRepository.myNodeInfo } returns MutableStateFlow(null)
+        every { nodeRepository.nodeDBbyNum } returns MutableStateFlow(emptyMap())
 
         // Deliberately its own dispatcher, not the class-level testDispatcher: the broadcaster's
         // scheduler doesn't need to be the same one driving this test, and a distinct name keeps
@@ -157,6 +163,13 @@ class MeshServiceOrchestratorTest {
             databaseManager = databaseManager,
             connectionManager = connectionManager,
             dispatchers = dispatchers,
+            undeliveredMessageRetry =
+            UndeliveredMessageRetry(
+                nodeRepository = nodeRepository,
+                packetRepository = packetRepository,
+                workerManager = workerManager,
+                clock = Clock.System,
+            ),
         )
     }
 

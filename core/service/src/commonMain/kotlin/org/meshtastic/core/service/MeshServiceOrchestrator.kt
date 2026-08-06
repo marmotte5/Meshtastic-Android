@@ -65,6 +65,7 @@ class MeshServiceOrchestrator(
     private val databaseManager: DatabaseManager,
     private val connectionManager: MeshConnectionManager,
     private val dispatchers: CoroutineDispatchers,
+    private val undeliveredMessageRetry: UndeliveredMessageRetry,
 ) {
     // Per-start coroutine scope. A fresh scope is created on each start() and cancelled on stop(), so all collectors
     // launched from start() are torn down cleanly and do not accumulate across start/stop/start cycles.
@@ -180,6 +181,11 @@ class MeshServiceOrchestrator(
         radioInterfaceService.connectionError
             .onEach { errorMessage -> serviceStateWriter.setErrorMessage(errorMessage, Severity.Warn) }
             .launchIn(newScope)
+
+        // Watches for favourites coming back within reach so messages that failed while they were away get another
+        // attempt. Started here rather than from the UI because the moment worth acting on — the recipient becoming
+        // audible again — usually happens with the phone in a pocket and no screen on.
+        undeliveredMessageRetry.start(newScope)
     }
 
     /**

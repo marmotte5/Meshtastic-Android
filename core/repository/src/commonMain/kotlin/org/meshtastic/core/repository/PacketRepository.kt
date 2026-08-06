@@ -74,6 +74,18 @@ interface PacketRepository {
     suspend fun getQueuedPackets(): List<DataPacket>
 
     /**
+     * Returns packets sent on or after [sentSince] that the mesh never confirmed delivery of, oldest first.
+     *
+     * Covers both packets the mesh actively reported as undeliverable and packets still marked in flight — the latter
+     * because a phone that loses its radio mid-send leaves a message that no ack and no nak will ever resolve. Packets
+     * whose routing error can never be fixed by resending are left out.
+     *
+     * How long "in flight" has to last before it counts as stuck is a retry policy and stays with the caller; only the
+     * cutoff is taken here, because pushing it into the query is what keeps this off the full message history.
+     */
+    suspend fun getUndeliveredPackets(sentSince: Long): List<DataPacket>
+
+    /**
      * Persists a packet in the database.
      *
      * @param myNodeNum The local node number at the time of receipt.
