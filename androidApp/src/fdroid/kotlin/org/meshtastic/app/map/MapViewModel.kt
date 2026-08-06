@@ -21,26 +21,35 @@ import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.core.annotation.KoinViewModel
+import org.meshtastic.core.common.util.nowSeconds
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.Node
+import org.meshtastic.core.model.Position
 import org.meshtastic.core.repository.MapCameraPosition
 import org.meshtastic.core.repository.MapPrefs
 import org.meshtastic.core.repository.MapTileProviderPrefs
+import org.meshtastic.core.repository.MeshLogRepository
 import org.meshtastic.core.repository.NodeRepository
 import org.meshtastic.core.repository.NotificationPrefs
 import org.meshtastic.core.repository.PacketRepository
 import org.meshtastic.core.repository.RadioConfigRepository
 import org.meshtastic.core.repository.RadioController
+import org.meshtastic.core.ui.util.toPosition
 import org.meshtastic.core.ui.viewmodel.stateInWhileSubscribed
 import org.meshtastic.feature.map.BaseMapViewModel
+import org.meshtastic.proto.PortNum
 import java.io.File
 import java.io.InputStream
 
@@ -57,6 +66,7 @@ class MapViewModel(
     private val application: Application,
     private val dispatchers: CoroutineDispatchers,
     private val mapTileProviderPrefs: MapTileProviderPrefs,
+    private val meshLogRepository: MeshLogRepository,
     savedStateHandle: SavedStateHandle,
 ) : BaseMapViewModel(
     mapPrefs,
@@ -93,6 +103,45 @@ class MapViewModel(
         get() = mapPrefs.mapStyle.value
         set(value) {
             mapPrefs.setMapStyle(value)
+        }
+
+    // ── Position tracks ──────────────────────────────────────────────────────────────────────
+
+    /** One node's recent movement: the points to join up, and the colour to draw them in. */
+    data class NodeTrack(val nodeNum: Int, val colorArgb: Int, val points: List<Position>)
+
+    /**
+     * Recent tracks for yourself and your favourite nodes, most recent point last.
+     *
+     * Limited to favourites rather than every node in range: on a busy mesh a track per node is unreadable, and the
+     * point here is retracing your own steps or finding the one person you are walking with. Marking their node as a
+     * favourite is the same setup the compass shortcut already needs.
+     *
+     * The 24-hour cut is a display filter, not a deletion. Log retention is a separate, global setting covering
+     * telemetry and traceroutes too, and shortening it to trim the map would throw those away as well.
+     */
+    val nodeTracks: StateFlow<List<NodeTrack>> =
+        nodes
+            .map { all -> all.filter { it.isFavorite || it.num == ourNodeInfo.value?.num } }
+            .distinctUntilChanged { old, new -> old.map(Node::num) == new.map(Node::num) }
+            .flatMapLatest { tracked ->
+                if (tracked.isEmpty()) {
+                    flowOf(emptyList())
+                } else {
+                    combine(tracked.map { node -> node.trackFlow() }) { tracks -> tracks.filter { it.points.size > 1 } }
+                }
+            }
+            .stateInWhileSubscribed(initialValue = emptyList())
+
+    private fun Node.trackFlow(): Flow<NodeTrack> =
+        meshLogRepository.getMeshPacketsFrom(num, PortNum.POSITION_APP.value).map { packets ->
+            val cutoffSeconds = nowSeconds - TRACK_WINDOW_SECONDS
+            val points =
+                packets
+                    .mapNotNull { packet -> packet.toPosition()?.let(::Position) }
+                    .filter { it.time > cutoffSeconds && it.latitude != 0.0 && it.longitude != 0.0 }
+                    .sortedBy { it.time }
+            NodeTrack(nodeNum = num, colorArgb = colors.second, points = points)
         }
 
     // ── Offline map archive ──────────────────────────────────────────────────────────────────
@@ -149,6 +198,9 @@ class MapViewModel(
     private companion object {
         const val OFFLINE_MAP_DIR = "offline_map"
         const val OFFLINE_MAP_FILE = "offline.mbtiles"
+
+        /** Display window for tracks. Deliberately not tied to log retention — see [nodeTracks]. */
+        const val TRACK_WINDOW_SECONDS = 24L * 60 * 60
     }
 
     /** Imported overlay layers; owned by the flavor-neutral [MapLayersManager] and drawn on the OSMdroid map. */
