@@ -337,6 +337,20 @@ fun MapView(
         )
     var hasAppliedInitialNodeBounds by remember { mutableStateOf(initialCameraPosition != null) }
 
+    // Tracks sit just above the offline archive and below the node markers: the line shows where someone has been,
+    // the marker where they are, and the marker has to stay on top to remain tappable.
+    val nodeTracks by mapViewModel.nodeTracks.collectAsStateWithLifecycle()
+    DisposableEffect(map, nodeTracks) {
+        val overlays = createNodeTrackOverlays(nodeTracks)
+        map.overlays.addAll(0, overlays)
+        map.invalidate()
+        onDispose {
+            map.overlays.removeAll(overlays)
+            overlays.forEach { it.onDetach(map) }
+            map.invalidate()
+        }
+    }
+
     // Offline archive drawn above the base tiles but below everything else: index 0 keeps it under the node markers,
     // waypoints and clusters, which are appended later and must stay visible on top of it.
     DisposableEffect(map, offlineMapFile) {
@@ -850,7 +864,9 @@ fun MapView(
                 )
             } else {
                 MapControlsOverlay(
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                    // Clear of the bottom edge: at 8dp the bar covered the scale bar and the OpenStreetMap
+                    // attribution, and that attribution is an ODbL licence requirement, not decoration.
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp),
                     // Same rule as the Google map: only offered once a favourite node has a known position, so the
                     // button never appears as a control that does nothing. See FORK.md.
                     onFindFavoriteClick = favoriteNodeToFind?.let { node -> { navigateToNodeCompass(node.num) } },
@@ -878,12 +894,9 @@ fun MapView(
                     // thing to read on a toolbar meant to be understood at a glance. The sheet itself is untouched,
                     // so restoring the button is a one-line change. See FORK.md.
                     // Hands node/channel-derived params to the hosted Site Planner and imports the returned coverage.
-                    onSitePlannerClick =
-                    if (sitePlannerAvailable()) {
-                        { sitePlannerInitial = ourNodeInfo.toSitePlannerParams(channelSet) }
-                    } else {
-                        null
-                    },
+                    // No coverage button: Site Planner calls a hosted service, so it is dead weight on a map whose
+                    // whole point is working without a network. The sheet stays wired; only the button is gone.
+                    onSitePlannerClick = null,
                     isLocationTrackingEnabled = myLocationOverlay != null,
                     onToggleLocationTracking = {
                         when {
