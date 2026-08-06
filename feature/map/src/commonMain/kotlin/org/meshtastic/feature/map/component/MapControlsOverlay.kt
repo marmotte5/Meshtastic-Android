@@ -39,11 +39,9 @@ import org.meshtastic.core.resources.map_filter
 import org.meshtastic.core.resources.map_label_coverage
 import org.meshtastic.core.resources.map_label_filter
 import org.meshtastic.core.resources.map_label_find
-import org.meshtastic.core.resources.map_label_layers
 import org.meshtastic.core.resources.map_label_north
 import org.meshtastic.core.resources.map_label_position
 import org.meshtastic.core.resources.map_label_refresh
-import org.meshtastic.core.resources.map_label_style
 import org.meshtastic.core.resources.orient_north
 import org.meshtastic.core.resources.refresh
 import org.meshtastic.core.resources.site_planner

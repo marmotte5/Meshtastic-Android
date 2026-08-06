@@ -118,8 +118,6 @@ import org.meshtastic.core.resources.getString
 import org.meshtastic.core.resources.last_heard_filter_label
 import org.meshtastic.core.resources.location_disabled
 import org.meshtastic.core.resources.manage_map_layers
-import org.meshtastic.core.resources.map_label_layers
-import org.meshtastic.core.resources.map_label_style
 import org.meshtastic.core.resources.map_cache_info
 import org.meshtastic.core.resources.map_cache_manager
 import org.meshtastic.core.resources.map_cache_size
@@ -128,6 +126,8 @@ import org.meshtastic.core.resources.map_clear_tiles
 import org.meshtastic.core.resources.map_download_complete
 import org.meshtastic.core.resources.map_download_errors
 import org.meshtastic.core.resources.map_download_region
+import org.meshtastic.core.resources.map_label_layers
+import org.meshtastic.core.resources.map_label_style
 import org.meshtastic.core.resources.map_node_popup_details
 import org.meshtastic.core.resources.map_offline_import
 import org.meshtastic.core.resources.map_offline_imported
@@ -861,7 +861,7 @@ fun MapView(
                         MapButton(
                             icon = MeshtasticIcons.Map,
                             contentDescription = stringResource(Res.string.map_style_selection),
-label = stringResource(Res.string.map_label_style),
+                            label = stringResource(Res.string.map_label_style),
                             onClick = { showMapStyleDialog = true },
                         )
                     },
@@ -869,7 +869,7 @@ label = stringResource(Res.string.map_label_style),
                         MapButton(
                             icon = MeshtasticIcons.Layers,
                             contentDescription = stringResource(Res.string.manage_map_layers),
-label = stringResource(Res.string.map_label_layers),
+                            label = stringResource(Res.string.map_label_layers),
                             onClick = { showLayersBottomSheet = true },
                         )
                     },
