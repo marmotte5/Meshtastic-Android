@@ -337,6 +337,22 @@ fun MapView(
         )
     var hasAppliedInitialNodeBounds by remember { mutableStateOf(initialCameraPosition != null) }
 
+    // Fixed camps, always drawn. Keyed on our own position so the distance and bearing in each marker's title stay
+    // current as we move — that measurement is what makes them useful for walking back.
+    val ourNode by mapViewModel.ourNodeInfo.collectAsStateWithLifecycle()
+    val ourLatitude = ourNode?.validPosition?.let { ourNode?.latitude }
+    val ourLongitude = ourNode?.validPosition?.let { ourNode?.longitude }
+    DisposableEffect(map, ourLatitude, ourLongitude) {
+        val markers = createLandmarkMarkers(context, ourLatitude, ourLongitude)
+        map.overlays.addAll(markers)
+        map.invalidate()
+        onDispose {
+            map.overlays.removeAll(markers)
+            markers.forEach { it.onDetach(map) }
+            map.invalidate()
+        }
+    }
+
     // Tracks sit just above the offline archive and below the node markers: the line shows where someone has been,
     // the marker where they are, and the marker has to stay on top to remain tappable.
     val nodeTracks by mapViewModel.nodeTracks.collectAsStateWithLifecycle()
