@@ -23,12 +23,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import okio.FileSystem
 import okio.Path
@@ -42,7 +43,7 @@ import org.meshtastic.core.prefs.map.MapTileProviderPrefsImpl
 import org.meshtastic.core.repository.MapTileProviderPrefs
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
-import kotlin.time.Duration.Companion.seconds
+import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 /**
@@ -128,10 +129,16 @@ class CustomTileProviderRepositoryTest {
     fun `nothing is published while the store has not answered yet`() = testScope.runTest {
         val repository = repositoryOver(SilentStore())
 
-        val published = withTimeoutOrNull(1.seconds) { repository.getCustomTileProviders().first() }
+        // Collected rather than awaited with a timeout: a virtual-time timeout made this test order-dependent, and
+        // it
+        // only stayed green because the build retries flaky tests. Draining the scheduler is deterministic.
+        val published = mutableListOf<List<CustomTileProviderConfig>>()
+        val collection = launch { repository.getCustomTileProviders().toList(published) }
+        runCurrent()
 
         // An empty list here would be indistinguishable from "no providers saved", which is what used to leak out.
-        assertNull(published)
+        assertTrue(published.isEmpty(), "published $published before the store had answered")
+        collection.cancel()
     }
 
     @Test
@@ -140,6 +147,7 @@ class CustomTileProviderRepositoryTest {
         val repository = repositoryOver(store)
 
         val write = launch { repository.addCustomTileProvider(planIgn) }
+        runCurrent()
         assertNull(store.written, "wrote before knowing what was already stored")
 
         store.publish(json.encodeToString(listOf(scan25)))

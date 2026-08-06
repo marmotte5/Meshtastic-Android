@@ -89,6 +89,17 @@ a source set no Gradle task builds, targeted an `org.meshtastic.feature.map` pac
 `MapViewModel` constructor signature several parameters out of date. They never compiled or ran — which is how this
 bug shipped. Replacement tests live in `androidApp/src/testGoogle/`, the source set that is actually wired up.
 
+#### Follow-up: the same trap caught a third call site
+
+Found on hardware after the first fix shipped: `MapTypeDropdown` marked the active layer with
+`selectedCustomUrl == config.urlTemplate`, so an imported MBTiles provider never showed its checkmark. The selection
+itself worked — the map rendered the offline tiles — but the menu said otherwise, which reads as a broken import.
+
+`selectionKey` / `matchesSelection` existed precisely to stop this, and were applied to the renderer and the restore
+path but not to the menu. The lesson is that adding the shared helper is not the fix on its own; every existing
+comparison has to be swept. A sweep for `urlTemplate ==` / `localUri ==` now confirms the menu was the last one, and
+`CustomTileProviderConfigTest` asserts the invariant a local provider's selection key is never its `urlTemplate`.
+
 ### 2. Offline map priority (fork behaviour)
 
 `MapViewModel.restoreMapSelection()` selects the first local provider when there is no usable saved selection, so the

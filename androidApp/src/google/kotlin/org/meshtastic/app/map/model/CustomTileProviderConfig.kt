@@ -42,6 +42,10 @@ data class CustomTileProviderConfig(
      * Both the renderer and the start-up restore path must resolve a persisted selection the same way. Keeping the rule
      * here stops them drifting apart: a restore path that only compared [urlTemplate] silently dropped every local
      * provider on restart.
+     *
+     * An empty [selection] never matches. A local provider carries an empty [urlTemplate], so without this guard an
+     * empty candidate would report *every* imported offline map as the active one.
      */
-    fun matchesSelection(selection: String): Boolean = localUri == selection || urlTemplate == selection
+    fun matchesSelection(selection: String): Boolean =
+        selection.isNotEmpty() && (localUri == selection || urlTemplate == selection)
 }
