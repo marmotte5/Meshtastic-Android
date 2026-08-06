@@ -232,9 +232,10 @@ class MapViewModel(
 
             if (configToRemove != null) {
                 if (_selectedCustomTileProviderUrl.value?.let(configToRemove::matchesSelection) == true) {
-                    _selectedCustomTileProviderUrl.value = null
-                    // Also clear from prefs
-                    googleMapsPrefs.setSelectedCustomTileUrl(null)
+                    // Restores a base map as well as clearing the selection. The Google map type is still NONE from
+                    // when this provider took over, and dropping only the selection leaves the map rendering nothing
+                    // at all, with no way back from this screen.
+                    selectCustomTileProvider(null)
                 }
 
                 if (configToRemove.localUri != null) {

@@ -19,6 +19,7 @@ package org.meshtastic.app.map.model
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
@@ -53,6 +54,14 @@ class CustomTileProviderConfigTest {
     fun `a provider matches the selection key it produced`() {
         assertTrue(offlineMap.matchesSelection(offlineMap.selectionKey))
         assertTrue(networkMap.matchesSelection(networkMap.selectionKey))
+    }
+
+    @Test
+    fun `a local provider's selection key is never its url template`() {
+        // The trap that has now caught three call sites: an imported MBTiles provider has an empty urlTemplate, so any
+        // code comparing a persisted selection against urlTemplate silently treats it as "not selected".
+        assertNotEquals(offlineMap.urlTemplate, offlineMap.selectionKey)
+        assertFalse(offlineMap.matchesSelection(offlineMap.urlTemplate))
     }
 
     @Test

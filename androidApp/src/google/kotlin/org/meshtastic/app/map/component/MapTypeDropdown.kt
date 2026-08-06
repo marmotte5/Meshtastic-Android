@@ -94,8 +94,10 @@ internal fun MapTypeDropdown(
                             mapViewModel.selectCustomTileProvider(config)
                             onDismissRequest()
                         },
+                        // Must go through matchesSelection: a local (MBTiles) provider carries an empty urlTemplate and
+                        // is selected by its file URI, so comparing urlTemplate directly never marks it as active.
                         trailingIcon =
-                        if (selectedCustomUrl == config.urlTemplate) {
+                        if (selectedCustomUrl?.let(config::matchesSelection) == true) {
                             {
                                 Icon(
                                     MeshtasticIcons.Check,
