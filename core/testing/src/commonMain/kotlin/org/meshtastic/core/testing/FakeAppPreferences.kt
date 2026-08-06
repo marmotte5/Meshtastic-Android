@@ -332,6 +332,12 @@ class FakeMapTileProviderPrefs : MapTileProviderPrefs {
     override fun setCustomTileProviders(providers: String?) {
         customTileProviders.value = providers
     }
+
+    override val offlineMapUri = MutableStateFlow<String?>(null)
+
+    override fun setOfflineMapUri(uri: String?) {
+        offlineMapUri.value = uri
+    }
 }
 
 class FakeRadioPrefs : RadioPrefs {
