@@ -1,0 +1,105 @@
+/*
+ * Copyright (c) 2026 Meshtastic LLC
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package org.meshtastic.app.map
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ShapeDrawable
+import android.graphics.drawable.shapes.OvalShape
+import org.meshtastic.core.common.util.bearing
+import org.meshtastic.core.common.util.latLongToMeter
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.overlay.Marker
+import kotlin.math.roundToInt
+
+/** Diameter of a landmark marker, in pixels. Larger than a node marker: these are the fixed points to head for. */
+private const val LANDMARK_MARKER_SIZE = 36
+
+/** Amber — deliberately unlike the node colours and unlike the red "latest position" dot. */
+private const val LANDMARK_MARKER_COLOR = 0xFFFFB300L
+
+private const val METRES_PER_KM = 1000.0
+
+/**
+ * A fixed destination for the trip — a camp, a trailhead, a marked trail.
+ *
+ * Hard-coded on purpose. A landmark is not a waypoint: waypoints are shared over the mesh, cost airtime, and can be
+ * deleted by either person by accident. These points have to be on both phones, unchanged, for the whole trip — baking
+ * them in means they are present before the radios ever talk to each other, and nothing can remove them.
+ *
+ * Longitudes are negative: these are all west of Greenwich, and a positive value here would put the point in the Indian
+ * Ocean. Worth stating because the sources quote them as "52° O".
+ */
+data class Landmark(val name: String, val latitude: Double, val longitude: Double) {
+
+    /** Straight-line distance in metres from [fromLatitude]/[fromLongitude]. */
+    fun distanceMetersFrom(fromLatitude: Double, fromLongitude: Double): Int =
+        latLongToMeter(fromLatitude, fromLongitude, latitude, longitude).roundToInt()
+
+    /** Compass bearing in degrees from [fromLatitude]/[fromLongitude], 0 = north. */
+    fun bearingFrom(fromLatitude: Double, fromLongitude: Double): Int =
+        ((bearing(fromLatitude, fromLongitude, latitude, longitude) + 360) % 360).roundToInt()
+
+    /** "Camp Patawa — 2,3 km · cap 145°", or just the name when there is no position to measure from. */
+    fun describeFrom(fromLatitude: Double?, fromLongitude: Double?): String {
+        if (fromLatitude == null || fromLongitude == null) return name
+        val meters = distanceMetersFrom(fromLatitude, fromLongitude)
+        val distance =
+            if (meters >= METRES_PER_KM) {
+                "${(meters / METRES_PER_KM * 10).roundToInt() / 10.0} km"
+            } else {
+                "$meters m"
+            }
+        return "$name — $distance · cap ${bearingFrom(fromLatitude, fromLongitude)}°"
+    }
+}
+
+/** The trip's fixed landmarks. */
+val LANDMARKS =
+    listOf(
+        Landmark("Camp Patawa", 4.5442561, -52.1527539),
+        Landmark("Camp Bonaventure", 4.3225771, -52.3413174),
+        // End of the paved RD6 and the landing stage for the Kaw marshes.
+        Landmark("PK37 route de Kaw", 4.4850, -52.0367),
+        // Orange cock-of-the-rock trail, 1.7 km from Camp Patawa.
+        Landmark("Sentier Coq-de-Roche", 4.52889, -52.15056),
+    )
+
+/**
+ * Markers for the camps, with the distance and bearing back to each one in the title.
+ *
+ * [fromLatitude]/[fromLongitude] is where you are: tapping a camp then answers "how far, and which way", which is the
+ * whole point of having them on the map. Passing null still shows the camps, just without the measurement.
+ */
+fun createLandmarkMarkers(context: Context, fromLatitude: Double?, fromLongitude: Double?): List<Marker> =
+    LANDMARKS.map { landmark ->
+        Marker(null).apply {
+            position = GeoPoint(landmark.latitude, landmark.longitude)
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            title = landmark.describeFrom(fromLatitude, fromLongitude)
+            icon =
+                ShapeDrawable(OvalShape()).apply {
+                    intrinsicWidth = LANDMARK_MARKER_SIZE
+                    intrinsicHeight = LANDMARK_MARKER_SIZE
+                    paint.color = LANDMARK_MARKER_COLOR.toInt()
+                }
+        }
+    }
+
+/** Fixed amber used for landmark markers, exposed so a legend can match it. */
+val landmarkMarkerColor: Int
+    get() = Color.rgb(0xFF, 0xB3, 0x00)
