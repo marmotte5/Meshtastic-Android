@@ -26,6 +26,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
@@ -471,9 +472,25 @@ class MeshNotificationManagerImpl(
         isBroadcast: Boolean,
         channelName: String?,
         isSilent: Boolean,
+        fromFavorite: Boolean,
     ) {
-        showConversationNotification(contactKey, isBroadcast, channelName, conversationName = name, isSilent = isSilent)
+        showConversationNotification(
+            contactKey,
+            isBroadcast,
+            channelName,
+            conversationName = name,
+            isSilent = isSilent,
+            urgent = fromFavorite && !isSilent && !isScreenOn(),
+        )
     }
+
+    /**
+     * Whether the screen is on. Drives the fork's "a favourite's message must be audible from a backpack" rule: the
+     * alarm-stream treatment is reserved for a phone that is put away, so a normal exchange while looking at the map
+     * stays a normal notification.
+     */
+    private fun isScreenOn(): Boolean =
+        (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive != false
 
     override suspend fun updateReactionNotification(
         contactKey: String,
@@ -503,6 +520,7 @@ class MeshNotificationManagerImpl(
         channelName: String?,
         conversationName: String,
         isSilent: Boolean = false,
+        urgent: Boolean = false,
     ) {
         // Publish (or refresh) a long-lived conversation shortcut before the notification references it, so Android can
         // rank the notification in the shade's Conversations section and expose it to Android Auto/Wear. A channel name
@@ -542,6 +560,7 @@ class MeshNotificationManagerImpl(
                 channelName = channelName,
                 history = displayHistory,
                 isSilent = isSilent,
+                urgent = urgent,
             )
         notificationManager.notify(TAG_MESSAGE, contactKey.hashCode(), notification)
         showGroupSummary()
@@ -721,8 +740,16 @@ class MeshNotificationManagerImpl(
         channelName: String?,
         history: List<Message>,
         isSilent: Boolean = false,
+        urgent: Boolean = false,
     ): Notification {
-        val type = if (isBroadcast) NotificationType.BroadcastMessage else NotificationType.DirectMessage
+        // Alert reuses the channel that already bypasses Do Not Disturb and plays on the alarm stream, so a message
+        // from the person you are walking with is audible through a rucksack.
+        val type =
+            when {
+                urgent -> NotificationType.Alert
+                isBroadcast -> NotificationType.BroadcastMessage
+                else -> NotificationType.DirectMessage
+            }
         val builder = commonBuilder(type, createOpenMessageIntent(contactKey))
 
         if (isSilent) {
