@@ -1460,4 +1460,16 @@
     <string name="wind_speed">Vitesse du vent</string>
     <!-- WRITE -->
     <string name="you">Vous</string>
+    <string name="map_label_north">Nord</string>
+    <string name="map_label_find">Trouver</string>
+    <string name="map_label_filter">Filtre</string>
+    <string name="map_label_style">Carte</string>
+    <string name="map_label_layers">Calques</string>
+    <string name="map_label_coverage">Couverture</string>
+    <string name="map_label_refresh">Actualiser</string>
+    <string name="map_label_position">Moi</string>
+    <string name="map_offline_import">Importer une carte hors-ligne (.mbtiles)</string>
+    <string name="map_offline_imported">Carte hors-ligne chargée</string>
+    <string name="map_offline_remove">Supprimer la carte hors-ligne</string>
+    <string name="compass_find_favorite">Où est mon contact</string>
 </resources>
