@@ -43,7 +43,13 @@ private const val TILE_SIZE = 256
  * That "shows through" behaviour is what the transparent loading colours below buy: by default osmdroid paints a grey
  * placeholder over tiles it has no data for, which would hide the base map behind opaque blocks.
  *
- * Returns null when the archive cannot be opened — a missing file, or one that is not a readable MBTiles database.
+ * Returns null when the file is missing, or when opening it throws outright.
+ *
+ * A corrupt or truncated archive is not detected here and does not need to be: SQLite defers validating a file's header
+ * until something reads from it, so a damaged archive yields an overlay that simply produces no tiles. Because the
+ * loading colours below are transparent, that is indistinguishable from an archive with no coverage at this location —
+ * the base map shows through, and the map stays usable. Validating eagerly would mean reading the file on the way to
+ * drawing it, for no change in what the user sees.
  */
 fun createOfflineMapOverlay(context: Context, archive: File): TilesOverlay? {
     if (!archive.exists()) {
