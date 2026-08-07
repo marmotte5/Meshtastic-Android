@@ -1473,4 +1473,5 @@
     <string name="map_offline_remove">Supprimer la carte hors-ligne</string>
     <string name="compass_find_favorite">Où est mon contact</string>
     <string name="compass_return_to_camp">Retour au camp</string>
+    <string name="map_offline_import_failed">Échec du chargement de la carte hors-ligne</string>
 </resources>

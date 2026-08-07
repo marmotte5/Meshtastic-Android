@@ -82,6 +82,22 @@ fun createNodeTrackOverlays(mapView: MapView, track: MapViewModel.NodeTrack): Li
 fun createNodeTrackOverlays(mapView: MapView, tracks: List<MapViewModel.NodeTrack>): List<Overlay> =
     tracks.flatMap { createNodeTrackOverlays(mapView, it) }
 
+/**
+ * Where the track overlays belong in [overlays]: directly above [offlineArchive] when one is present, at the bottom
+ * otherwise.
+ *
+ * osmdroid draws its overlay list front to back, so index 0 is the *bottom*. The archive and the tracks were both being
+ * inserted at 0, which is only correct for whichever is added first. The archive is added once and the tracks are
+ * rebuilt on every position update, so from the first moment anyone moved, the tracks sank underneath — and an imported
+ * archive is opaque over exactly the ground this trip covers, so the lines simply disappeared.
+ *
+ * Returns 0 when the archive is absent or not in the list, which is the same "bottom of the stack" answer.
+ */
+fun trackOverlayIndex(overlays: List<Overlay>, offlineArchive: Overlay?): Int {
+    val archiveIndex = offlineArchive?.let(overlays::indexOf) ?: -1
+    return archiveIndex + 1
+}
+
 /** Fixed red used for the latest-position dot, exposed so a legend can match it. */
 val latestPositionColor: Int
     get() = Color.rgb(0xD3, 0x2F, 0x2F)

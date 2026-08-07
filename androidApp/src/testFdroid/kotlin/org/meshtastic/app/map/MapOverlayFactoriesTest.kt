@@ -21,6 +21,7 @@ import androidx.test.core.app.ApplicationProvider
 import org.junit.runner.RunWith
 import org.meshtastic.core.model.Position
 import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Polyline
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
@@ -71,6 +72,20 @@ class MapOverlayFactoriesTest {
     }
 
     @Test
+    fun `marker titles are rewritten in place as we move`() = withMapView { map ->
+        val markers = createLandmarkMarkers(map, fromLatitude = null, fromLongitude = null)
+        // Without a position the titles are bare names — the state the markers are built in.
+        assertEquals("Camp Patawa", markers.first().title)
+
+        updateLandmarkMarkerTitles(markers, fromLatitude = 4.5, fromLongitude = -52.15)
+
+        // Same marker objects, new text: rebuilding them instead would run about once a second off the phone's GPS.
+        val patawa = markers.first()
+        assertTrue(patawa.title.startsWith("Camp Patawa — "), patawa.title)
+        assertTrue(patawa.title.contains("cap"), patawa.title)
+    }
+
+    @Test
     fun `node track overlays are constructible against a real map view`() = withMapView { map ->
         val track =
             MapViewModel.NodeTrack(
@@ -97,5 +112,26 @@ class MapOverlayFactoriesTest {
             )
 
         assertTrue(createNodeTrackOverlays(map, track).isEmpty())
+    }
+
+    @Test
+    fun `tracks go directly above the offline archive, never underneath it`() = withMapView { map ->
+        val archive = Polyline() // Standing in for the archive overlay; only its position in the list matters here.
+        val other = Polyline()
+        val overlays = listOf(archive, other)
+
+        // The bug this guards: both the archive and the tracks were inserted at index 0, and osmdroid draws index 0
+        // first — at the bottom. The tracks are rebuilt on every position report, so they sank under the archive the
+        // first time anyone moved, and an imported archive is opaque over exactly this trip's ground.
+        assertEquals(1, trackOverlayIndex(overlays, archive))
+    }
+
+    @Test
+    fun `tracks go to the bottom when there is no offline archive`() = withMapView { _ ->
+        val overlays = listOf(Polyline(), Polyline())
+
+        assertEquals(0, trackOverlayIndex(overlays, offlineArchive = null))
+        // An archive that is not in the list yet — the state during the first composition — is the same answer.
+        assertEquals(0, trackOverlayIndex(overlays, offlineArchive = Polyline()))
     }
 }

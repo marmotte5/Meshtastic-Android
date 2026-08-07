@@ -1897,5 +1897,6 @@
     <string name="you">You</string>
     <string name="zh_CN" translatable="false">简体中文</string>
     <string name="zh_TW" translatable="false">繁體中文</string>
+    <string name="map_offline_import_failed">Could not load the offline map</string>
 </resources>
 
