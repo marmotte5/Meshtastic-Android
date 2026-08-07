@@ -219,3 +219,45 @@ The node broadcasts a position every few minutes at best, travels in a pocket or
 taken under whatever sky it had at the time. The phone is in your hand at the moment you read a distance off a marker
 and decide to walk on it. Upstreamable as a straight improvement — there is nothing trip-specific about preferring the
 better fix.
+
+### Audit: two defects in the fork's own map code
+
+Found by reading the fork's divergences rather than by hitting them. Both were invisible to the existing suites, for the
+same reason the `Marker(null)` crash was: the parts of this fork that only exist on Android had no tests until recently.
+
+**The position tracks were being drawn underneath the offline archive.** osmdroid draws its overlay list front to back,
+so index 0 is the bottom of the stack. Both the archive and the track overlays were inserted at index 0 — correct only
+for whichever is added first. The archive is built once, from the imported file; the tracks are rebuilt on every
+position report. So the ordering was right until the first time anyone moved, and wrong from then on. Because an
+imported archive is opaque over exactly the ground this trip covers, the effect in the field would have been track
+lines that appear briefly and then never again.
+
+Fixed by hoisting the archive overlay out of its effect and placing the tracks directly above it (`trackOverlayIndex`).
+Confirmed against osmdroid's own `DefaultOverlayManager.onDrawHelper`, which iterates the list forwards, rather than
+from the assumption.
+
+**A failed import of the offline archive destroyed the archive it was replacing.** Opening a file for writing truncates
+it before the first byte arrives, so copying straight into `offline.mbtiles` meant that any failure partway — a phone
+short of space is the obvious one for a several-hundred-megabyte file — left a file that still existed, still passed
+the existence check, and drew nothing. Silently: the outcome was only logged.
+
+Fixed by staging the copy and renaming it into place, so a failure leaves the previous archive untouched, and by
+reporting the outcome to the screen instead of only to the log. An offline map that is silently empty is worse than one
+that is obviously absent, because the difference is only discovered somewhere it cannot be fixed.
+
+Both fixes are locked by tests that were checked the only way worth checking: by reintroducing each bug and confirming
+they go red.
+
+Also considered and left alone: the map now holds a GPS fix while it is on screen, where before it only did so with
+location tracking switched on. `stateInWhileSubscribed` drops it five seconds after the screen stops, so the cost is
+bounded to the time someone is actually looking at the map — which is when they want their position anyway.
+
+**A third defect, introduced by the change directly above.** Switching the landmark marker titles to the phone's GPS
+also switched them to the phone's *rate*. The node reported a position every few minutes; the phone reports one about
+every second. The markers were keyed on that position, so four markers and their drawables were being destroyed and
+rebuilt, and the map invalidated twice, every second the map was open — for text that is only read when someone taps a
+marker.
+
+Fixed by building the markers once and rewriting their titles in place (`updateLandmarkMarkerTitles`). Worth recording
+because the audit found it and the previous change created it: measuring from a better source also meant measuring from
+a much faster one, and nothing in the change itself made that visible.

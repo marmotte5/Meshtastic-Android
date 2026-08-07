@@ -128,6 +128,7 @@ import org.meshtastic.core.resources.map_download_region
 import org.meshtastic.core.resources.map_label_style
 import org.meshtastic.core.resources.map_node_popup_details
 import org.meshtastic.core.resources.map_offline_import
+import org.meshtastic.core.resources.map_offline_import_failed
 import org.meshtastic.core.resources.map_offline_imported
 import org.meshtastic.core.resources.map_offline_manager
 import org.meshtastic.core.resources.map_offline_remove
@@ -306,6 +307,13 @@ fun MapView(
     var triggerLocationToggleAfterPermission by remember { mutableStateOf(false) }
 
     val offlineMapFile by mapViewModel.offlineMapFile.collectAsStateWithLifecycle()
+    // Several hundred megabytes take a while and can fail — a phone short on space is the obvious way. Say so, rather
+    // than leaving the map looking merely uneventful and the archive silently absent.
+    LaunchedEffect(mapViewModel) {
+        mapViewModel.offlineMapImported.collect { succeeded ->
+            context.showToast(if (succeeded) Res.string.map_offline_imported else Res.string.map_offline_import_failed)
+        }
+    }
     val offlineMapPicker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri?.let(mapViewModel::importOfflineMap)
@@ -345,15 +353,21 @@ fun MapView(
     val phonePosition by mapViewModel.phonePosition.collectAsStateWithLifecycle()
     val ourLatitude = phonePosition?.latitude
     val ourLongitude = phonePosition?.longitude
-    DisposableEffect(map, ourLatitude, ourLongitude) {
-        val markers = createLandmarkMarkers(map, ourLatitude, ourLongitude)
-        map.overlays.addAll(markers)
+    // Built once and kept: the landmarks themselves never change. Only their titles depend on where we are, and those
+    // are rewritten in place below — the phone reports a fix about once a second, and rebuilding the markers at that
+    // rate would churn four drawables and force two full redraws per second for text nobody is looking at.
+    val landmarkMarkers = remember(map) { createLandmarkMarkers(map, fromLatitude = null, fromLongitude = null) }
+    DisposableEffect(map, landmarkMarkers) {
+        map.overlays.addAll(landmarkMarkers)
         map.invalidate()
         onDispose {
-            map.overlays.removeAll(markers)
-            markers.forEach { it.onDetach(map) }
+            map.overlays.removeAll(landmarkMarkers)
+            landmarkMarkers.forEach { it.onDetach(map) }
             map.invalidate()
         }
+    }
+    LaunchedEffect(landmarkMarkers, ourLatitude, ourLongitude) {
+        updateLandmarkMarkerTitles(landmarkMarkers, ourLatitude, ourLongitude)
     }
 
     // Which camp "return to camp" heads for. Recomputed as the fix lands and then improves, so the button works whether
@@ -361,34 +375,40 @@ fun MapView(
     val nearestCamp = remember(ourLatitude, ourLongitude) { nearestBaseCamp(ourLatitude, ourLongitude) }
     var showCampCompass by remember { mutableStateOf(false) }
 
+    // Offline archive drawn above the base tiles but below everything else: index 0 keeps it under the node markers,
+    // waypoints and clusters, which are appended later and must stay visible on top of it.
+    //
+    // Hoisted out of its effect so the track overlays below can be placed relative to it. Rebuilding it opens the
+    // archive's SQLite database, so it is keyed on the file alone and not on anything that changes while walking.
+    val offlineArchiveOverlay =
+        remember(map, offlineMapFile) { offlineMapFile?.let { archive -> createOfflineMapOverlay(context, archive) } }
+    DisposableEffect(map, offlineArchiveOverlay) {
+        offlineArchiveOverlay?.let { overlay ->
+            map.overlays.add(0, overlay)
+            map.invalidate()
+        }
+        onDispose {
+            offlineArchiveOverlay?.let { overlay ->
+                map.overlays.remove(overlay)
+                overlay.onDetach(map)
+                map.invalidate()
+            }
+        }
+    }
+
     // Tracks sit just above the offline archive and below the node markers: the line shows where someone has been,
     // the marker where they are, and the marker has to stay on top to remain tappable.
     val nodeTracks by mapViewModel.nodeTracks.collectAsStateWithLifecycle()
-    DisposableEffect(map, nodeTracks) {
+    DisposableEffect(map, nodeTracks, offlineArchiveOverlay) {
         val overlays = createNodeTrackOverlays(map, nodeTracks)
-        map.overlays.addAll(0, overlays)
+        // Not index 0: the archive is already there, and inserting alongside it would bury the tracks underneath an
+        // overlay that is opaque over exactly this trip's ground. See [trackOverlayIndex].
+        map.overlays.addAll(trackOverlayIndex(map.overlays, offlineArchiveOverlay), overlays)
         map.invalidate()
         onDispose {
             map.overlays.removeAll(overlays)
             overlays.forEach { it.onDetach(map) }
             map.invalidate()
-        }
-    }
-
-    // Offline archive drawn above the base tiles but below everything else: index 0 keeps it under the node markers,
-    // waypoints and clusters, which are appended later and must stay visible on top of it.
-    DisposableEffect(map, offlineMapFile) {
-        val overlay = offlineMapFile?.let { archive -> createOfflineMapOverlay(context, archive) }
-        if (overlay != null) {
-            map.overlays.add(0, overlay)
-            map.invalidate()
-        }
-        onDispose {
-            if (overlay != null) {
-                map.overlays.remove(overlay)
-                overlay.onDetach(map)
-                map.invalidate()
-            }
         }
     }
 

@@ -124,6 +124,22 @@ fun createLandmarkMarkers(mapView: MapView, fromLatitude: Double?, fromLongitude
         }
     }
 
+/**
+ * Rewrites each marker's title for a new position, in place.
+ *
+ * Separate from [createLandmarkMarkers] because the two happen at wildly different rates. The markers themselves depend
+ * only on the landmark list, which never changes; the titles depend on where we are, and the phone's GPS reports that
+ * about once a second. Rebuilding four markers and their drawables at that rate — and invalidating the map twice for
+ * each — is pure waste, since a title is only ever read when someone taps a marker.
+ *
+ * [markers] must be the list [createLandmarkMarkers] returned, in its original order.
+ */
+fun updateLandmarkMarkerTitles(markers: List<Marker>, fromLatitude: Double?, fromLongitude: Double?) {
+    markers.forEachIndexed { index, marker ->
+        LANDMARKS.getOrNull(index)?.let { marker.title = it.describeFrom(fromLatitude, fromLongitude) }
+    }
+}
+
 /** Fixed amber used for landmark markers, exposed so a legend can match it. */
 val landmarkMarkerColor: Int
     get() = Color.rgb(0xFF, 0xB3, 0x00)

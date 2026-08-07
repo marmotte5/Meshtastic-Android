@@ -22,8 +22,11 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -181,24 +184,34 @@ class MapViewModel(
      * Copied rather than referenced: a content:// URI from the file picker is a temporary grant that will not survive a
      * restart, and the whole point is that the map is still there after one.
      */
+
+    /**
+     * Whether the last [importOfflineMap] worked, for the screen to report.
+     *
+     * Reported rather than only logged: the copy is several hundred megabytes and can genuinely fail — a phone short on
+     * space is the obvious way — and a silent failure means finding out there is no map in the forest rather than at
+     * home, where it can still be fixed.
+     */
+    private val mutableOfflineMapImported = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
+    val offlineMapImported: SharedFlow<Boolean> = mutableOfflineMapImported.asSharedFlow()
+
     fun importOfflineMap(uri: Uri) {
         viewModelScope.launch {
             val imported =
                 withContext(dispatchers.io) {
-                    runCatching {
-                        val directory = File(application.filesDir, OFFLINE_MAP_DIR).apply { mkdirs() }
-                        val destination = File(directory, OFFLINE_MAP_FILE)
-                        application.contentResolver.openInputStream(uri)?.use { input ->
-                            destination.outputStream().use { output -> input.copyTo(output) }
-                        } ?: return@runCatching null
-                        destination
-                    }
-                        .onFailure { Logger.withTag("MapViewModel").e(it) { "Could not import offline map" } }
-                        .getOrNull()
+                    val directory = File(application.filesDir, OFFLINE_MAP_DIR).apply { mkdirs() }
+                    val destination = File(directory, OFFLINE_MAP_FILE)
+                    // Staged and renamed into place rather than written straight to the destination, because opening
+                    // the destination for writing truncates it before a single byte arrives. A copy that then runs out
+                    // of space would leave a file that still exists, still passes the existence check below, and draws
+                    // nothing — an offline map that is silently empty is worse than one that is obviously absent.
+                    val staging = File(directory, OFFLINE_MAP_STAGING_FILE)
+                    copyThroughStaging(destination, staging) { application.contentResolver.openInputStream(uri) }
                 }
             if (imported != null) {
                 mapTileProviderPrefs.setOfflineMapUri(imported.absolutePath)
             }
+            mutableOfflineMapImported.emit(imported != null)
         }
     }
 
@@ -216,6 +229,9 @@ class MapViewModel(
     private companion object {
         const val OFFLINE_MAP_DIR = "offline_map"
         const val OFFLINE_MAP_FILE = "offline.mbtiles"
+
+        /** Where an import is written before being renamed over [OFFLINE_MAP_FILE]. Never read as a map. */
+        const val OFFLINE_MAP_STAGING_FILE = "offline.mbtiles.part"
 
         /** Display window for tracks. Deliberately not tied to log retention — see [nodeTracks]. */
         const val TRACK_WINDOW_SECONDS = 24L * 60 * 60
@@ -260,3 +276,24 @@ internal sealed interface InitialCameraState {
 
     data class Ready(val position: MapCameraPosition?) : InitialCameraState
 }
+
+/**
+ * Copies whatever [openSource] yields into [destination], writing through [staging] first. Returns the destination on
+ * success, or null on any failure — having left [destination] exactly as it was.
+ *
+ * The staging step is the whole point. Opening a file for writing truncates it immediately, so copying straight into
+ * the destination destroys the previous archive before the first byte of the new one arrives. For a several-hundred-
+ * megabyte file on a phone that may be short of space, "the copy failed halfway" is a realistic outcome, and the result
+ * would be a file that still exists, still passes an existence check, and draws no tiles at all.
+ */
+internal fun copyThroughStaging(destination: File, staging: File, openSource: () -> InputStream?): File? = runCatching {
+    openSource()?.use { input -> staging.outputStream().use { output -> input.copyTo(output) } }
+        ?: error("Could not read the archive to import")
+    check(staging.renameTo(destination)) { "Could not move the imported archive into place" }
+    destination
+}
+    .onFailure {
+        Logger.withTag("MapViewModel").e(it) { "Could not import offline map" }
+        staging.delete()
+    }
+    .getOrNull()
