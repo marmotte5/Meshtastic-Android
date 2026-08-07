@@ -249,6 +249,7 @@
     <string name="compass_no_magnetometer">This device does not have a compass sensor. Heading is unavailable.</string>
     <string name="compass_north_top">Compass north top</string>
     <string name="compass_orientation">Compass orientation</string>
+    <string name="compass_return_to_camp">Return to camp</string>
     <string name="compass_title">Compass</string>
     <string name="compass_uncertainty">Estimated area: \u00b1%1$s (\u00b1%2$s)</string>
     <string name="compass_uncertainty_unknown">Estimated area: unknown accuracy</string>
@@ -984,6 +985,7 @@
     <string name="map_download_errors">Download complete with %1$d errors</string>
     <string name="map_download_region">Download Region</string>
     <string name="map_filter">Map Filter\n</string>
+    <string name="map_label_camp">Camp</string>
     <string name="map_label_coverage">Coverage</string>
     <string name="map_label_filter">Filter</string>
     <string name="map_label_find">Find</string>

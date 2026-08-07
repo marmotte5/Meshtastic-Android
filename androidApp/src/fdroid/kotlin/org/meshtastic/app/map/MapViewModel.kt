@@ -49,6 +49,8 @@ import org.meshtastic.core.repository.RadioController
 import org.meshtastic.core.ui.util.toPosition
 import org.meshtastic.core.ui.viewmodel.stateInWhileSubscribed
 import org.meshtastic.feature.map.BaseMapViewModel
+import org.meshtastic.feature.node.compass.PhoneLocation
+import org.meshtastic.feature.node.compass.PhoneLocationProvider
 import org.meshtastic.proto.PortNum
 import java.io.File
 import java.io.InputStream
@@ -67,6 +69,7 @@ class MapViewModel(
     private val dispatchers: CoroutineDispatchers,
     private val mapTileProviderPrefs: MapTileProviderPrefs,
     private val meshLogRepository: MeshLogRepository,
+    phoneLocationProvider: PhoneLocationProvider,
     savedStateHandle: SavedStateHandle,
 ) : BaseMapViewModel(
     mapPrefs,
@@ -104,6 +107,21 @@ class MapViewModel(
         set(value) {
             mapPrefs.setMapStyle(value)
         }
+
+    // ── Phone position ───────────────────────────────────────────────────────────────────────
+
+    /**
+     * Where the phone itself is, from its own GPS.
+     *
+     * Deliberately not our node's reported position, which is what everything else on this screen uses. The node
+     * broadcasts a position every few minutes at best, travels in a pocket or strapped to a pack, and reports a fix
+     * taken under whatever sky it had at the time. The phone is in your hand when you are asking "which way back", and
+     * its fix is both fresher and better. For a measurement you are about to walk on, that difference matters.
+     *
+     * Cold until collected, so the GPS listener runs only while the map is on screen.
+     */
+    val phonePosition: StateFlow<PhoneLocation?> =
+        phoneLocationProvider.locationUpdates().map { it.location }.stateInWhileSubscribed(initialValue = null)
 
     // ── Position tracks ──────────────────────────────────────────────────────────────────────
 

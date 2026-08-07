@@ -43,8 +43,12 @@ private const val METRES_PER_KM = 1000.0
  *
  * Longitudes are negative: these are all west of Greenwich, and a positive value here would put the point in the Indian
  * Ocean. Worth stating because the sources quote them as "52° O".
+ *
+ * @param isBaseCamp True only for a camp we sleep at, which is what "take me back" has to mean. The trail and the
+ *   landing stage are landmarks worth having on the map, but sending someone to one of them at dusk would be sending
+ *   them to a place with no shelter — see [nearestBaseCamp].
  */
-data class Landmark(val name: String, val latitude: Double, val longitude: Double) {
+data class Landmark(val name: String, val latitude: Double, val longitude: Double, val isBaseCamp: Boolean = false) {
 
     /** Straight-line distance in metres from [fromLatitude]/[fromLongitude]. */
     fun distanceMetersFrom(fromLatitude: Double, fromLongitude: Double): Int =
@@ -71,13 +75,30 @@ data class Landmark(val name: String, val latitude: Double, val longitude: Doubl
 /** The trip's fixed landmarks. */
 val LANDMARKS =
     listOf(
-        Landmark("Camp Patawa", 4.5442561, -52.1527539),
-        Landmark("Camp Bonaventure", 4.3225771, -52.3413174),
+        Landmark("Camp Patawa", 4.5442561, -52.1527539, isBaseCamp = true),
+        Landmark("Camp Bonaventure", 4.3225771, -52.3413174, isBaseCamp = true),
         // End of the paved RD6 and the landing stage for the Kaw marshes.
         Landmark("PK37 route de Kaw", 4.4850, -52.0367),
         // Orange cock-of-the-rock trail, 1.7 km from Camp Patawa.
         Landmark("Sentier Coq-de-Roche", 4.52889, -52.15056),
     )
+
+/** The two camps we sleep at, in the order they are declared above. */
+val BASE_CAMPS = LANDMARKS.filter(Landmark::isBaseCamp)
+
+/**
+ * The base camp nearest to [latitude]/[longitude], or null when there is no position to measure from.
+ *
+ * "Nearest" is safe to decide automatically here only because the two camps are 32 km apart: you are staying at one or
+ * the other, never between them, so the answer cannot flicker as the fix wanders. It would not be safe over a set of
+ * points a few hundred metres apart, which is the other reason the trail and the landing stage are excluded rather than
+ * simply ranked lower — standing on the Coq-de-Roche trail, the nearest *landmark* is the trail itself, and pointing
+ * someone at the ground they are already on is worse than useless.
+ */
+fun nearestBaseCamp(latitude: Double?, longitude: Double?): Landmark? {
+    if (latitude == null || longitude == null) return null
+    return BASE_CAMPS.minByOrNull { it.distanceMetersFrom(latitude, longitude) }
+}
 
 /**
  * Markers for the camps, with the distance and bearing back to each one in the title.

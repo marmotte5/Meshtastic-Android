@@ -16,7 +16,6 @@
  */
 package org.meshtastic.feature.node.compass
 
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,23 +68,23 @@ class CompassViewModel(
     private var targetPositionProto: Position? = null
     private var targetPositionTimeSec: Long? = null
 
-    fun start(node: Node, displayUnits: Config.DisplayConfig.DisplayUnits) {
-        val targetPos = node.validPosition?.let { node.latitude to node.longitude }
+    fun start(node: Node, displayUnits: Config.DisplayConfig.DisplayUnits) = start(node.toCompassTarget(), displayUnits)
+
+    fun start(target: CompassTarget, displayUnits: Config.DisplayConfig.DisplayUnits) {
+        val targetPos =
+            if (target.latitude != null && target.longitude != null) target.latitude to target.longitude else null
         targetPosition = targetPos
-        targetPositionProto = node.position
-        val targetColor = Color(node.colors.second)
-        val targetName = node.user.long_name.ifBlank { node.user.short_name.ifBlank { node.num.toString() } }
-        targetPositionTimeSec =
-            node.position.timestamp.takeIf { it > 0 }?.toLong() ?: node.position.time.takeIf { it > 0 }?.toLong()
+        targetPositionProto = target.position
+        targetPositionTimeSec = target.positionTimeSec
 
         _uiState.update {
             it.copy(
-                targetName = targetName,
-                targetColor = targetColor,
+                targetName = target.name,
+                targetColor = target.color,
                 hasTargetPosition = targetPos != null,
                 displayUnits = displayUnits,
-                positionTimeSec = targetPositionTimeSec,
-                targetAltitude = node.validPosition?.altitude,
+                positionTimeSec = target.positionTimeSec,
+                targetAltitude = target.altitude,
             )
         }
 

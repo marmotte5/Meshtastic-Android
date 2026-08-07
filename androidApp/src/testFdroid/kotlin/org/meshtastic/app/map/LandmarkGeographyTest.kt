@@ -19,6 +19,7 @@ package org.meshtastic.app.map
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -108,5 +109,49 @@ class LandmarkGeographyTest {
 
         assertTrue(description.contains("32.3 km"), "expected 32.3 km in '$description'")
         assertTrue(description.contains("· cap "), description)
+    }
+
+    @Test
+    fun `only the two camps we sleep at count as base camps`() {
+        // The trail and the landing stage are worth having on the map, but "return to camp" must never send anyone to
+        // a place with no shelter.
+        assertEquals(listOf("Camp Patawa", "Camp Bonaventure"), BASE_CAMPS.map { it.name })
+    }
+
+    @Test
+    fun `standing at a camp returns that camp`() {
+        assertEquals(patawa, nearestBaseCamp(patawa.latitude, patawa.longitude))
+        assertEquals(bonaventure, nearestBaseCamp(bonaventure.latitude, bonaventure.longitude))
+    }
+
+    @Test
+    fun `the Coq-de-Roche trail sends you to Camp Patawa, not to the trail`() {
+        // The whole reason base camps are a separate list. The trail is 1.7 km from Patawa, so it is the nearest
+        // *landmark* by a wide margin — and pointing someone at the ground they are already standing on, at dusk, is
+        // worse than giving them no arrow at all.
+        assertEquals(patawa, nearestBaseCamp(coqDeRoche.latitude, coqDeRoche.longitude))
+    }
+
+    @Test
+    fun `the road landmark sends you to the nearer camp`() {
+        // PK37 is ~14 km from Patawa and ~38 km from Bonaventure.
+        assertEquals(patawa, nearestBaseCamp(pk37.latitude, pk37.longitude))
+    }
+
+    @Test
+    fun `a point between the camps picks the closer one`() {
+        val towardsBonaventure = nearestBaseCamp(4.35, -52.32)
+        val towardsPatawa = nearestBaseCamp(4.52, -52.17)
+
+        assertEquals(bonaventure, towardsBonaventure)
+        assertEquals(patawa, towardsPatawa)
+    }
+
+    @Test
+    fun `without a fix there is no nearest camp`() {
+        // Drives whether the button is offered at all: no position, no arrow, rather than an arrow pointing nowhere.
+        assertNull(nearestBaseCamp(null, null))
+        assertNull(nearestBaseCamp(4.5, null))
+        assertNull(nearestBaseCamp(null, -52.1))
     }
 }

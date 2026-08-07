@@ -228,6 +228,7 @@ compass_no_location_permission
 compass_no_magnetometer
 compass_north_top
 compass_orientation
+compass_return_to_camp
 compass_title
 compass_uncertainty
 compass_uncertainty_unknown
@@ -951,6 +952,7 @@ map_download_complete
 map_download_errors
 map_download_region
 map_filter
+map_label_camp
 map_label_coverage
 map_label_filter
 map_label_find
