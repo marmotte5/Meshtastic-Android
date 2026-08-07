@@ -16,6 +16,7 @@
  */
 package org.meshtastic.feature.node.compass
 
+import androidx.compose.ui.graphics.Color
 import app.cash.turbine.test
 import dev.mokkery.answering.returns
 import dev.mokkery.every
@@ -38,6 +39,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -264,6 +266,66 @@ class CompassViewModelTest {
         assertNotNull(state.angularErrorDeg)
         assertEquals(85.4f, state.angularErrorDeg, 0.5f)
     }
+
+    @Test
+    fun `a node that has never reported a position has no target position`() = runTest {
+        viewModel.start(Node(num = 1234, user = User(id = "!1234")), Config.DisplayConfig.DisplayUnits.METRIC)
+
+        viewModel.uiState.test {
+            assertFalse(awaitItem().hasTargetPosition)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `a fixed target keeps its own name and colour`() = runTest {
+        viewModel.start(camp(), Config.DisplayConfig.DisplayUnits.METRIC)
+
+        viewModel.uiState.test {
+            val state = awaitItem()
+            assertEquals("Camp Patawa", state.targetName)
+            assertEquals(Color.Red, state.targetColor)
+            assertTrue(state.hasTargetPosition)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `a fixed target is measured from the phone location`() = runTest {
+        viewModel.start(camp(), Config.DisplayConfig.DisplayUnits.METRIC)
+        locationFlow.value =
+            PhoneLocationState(
+                permissionGranted = true,
+                providerEnabled = true,
+                location = PhoneLocation(0.0, 0.0, 0.0, 1000L),
+            )
+        runCurrent()
+
+        // Bearing from (0,0) to (1,1) is about 45 degrees. Nothing on the mesh was consulted to get it.
+        val bearing = assertNotNull(viewModel.uiState.value.bearing)
+        assertEquals(45f, bearing, 0.5f)
+    }
+
+    @Test
+    fun `a fixed target reports neither staleness nor position uncertainty`() = runTest {
+        viewModel.start(camp(), Config.DisplayConfig.DisplayUnits.METRIC)
+        locationFlow.value =
+            PhoneLocationState(
+                permissionGranted = true,
+                providerEnabled = true,
+                location = PhoneLocation(0.0, 0.0, 0.0, 1000L),
+            )
+        runCurrent()
+
+        // A camp is a typed-in coordinate: it has no fix quality to report and cannot go out of date, so neither line
+        // should appear. Both are derived from the position report a node target carries, which this one does not.
+        val state = viewModel.uiState.value
+        assertNull(state.lastUpdateText)
+        assertNull(state.errorRadiusText)
+        assertNull(state.angularErrorDeg)
+    }
+
+    private fun camp() = CompassTarget(name = "Camp Patawa", latitude = 1.0, longitude = 1.0, color = Color.Red)
 
     private suspend fun TestScope.startAndGetUiState(
         targetPosition: org.meshtastic.proto.Position,

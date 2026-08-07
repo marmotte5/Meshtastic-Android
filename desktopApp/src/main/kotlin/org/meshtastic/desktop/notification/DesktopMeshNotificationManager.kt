@@ -80,6 +80,9 @@ class DesktopMeshNotificationManager(
         isBroadcast: Boolean,
         channelName: String?,
         isSilent: Boolean,
+        // Ignored here. On Android this routes a favourite's message to the alarm stream so it is heard through a
+        // pocket; a desktop has no such stream, and its notifications are already in front of whoever is sitting there.
+        fromFavorite: Boolean,
     ) {
         notificationManager.dispatch(
             Notification(

@@ -23,6 +23,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestDispatcher
@@ -170,6 +171,12 @@ class CustomTileProviderRepositoryTest {
             written = providers
             emissions.tryEmit(providers)
         }
+
+        // The imported archive is a separate concern from the custom provider list this fake exists to exercise, so
+        // both members are stubbed rather than modelled.
+        override val offlineMapUri: Flow<String?> = flowOf(null)
+
+        override fun setOfflineMapUri(uri: String?) = Unit
 
         suspend fun publish(stored: String?) = emissions.emit(stored)
     }

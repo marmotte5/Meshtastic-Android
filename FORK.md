@@ -29,6 +29,8 @@ fine for personal use. They must be changed before any distribution beyond that.
 | 12 | LeakCanary removed | The debug build is the field build here, so the leak watcher is dead weight. | No — upstream wants it in debug builds. |
 | 13 | Alarm-stream sound for favourites | A favourite's message plays on the alarm stream when the screen is off. | No — deliberately louder than a normal notification. |
 | 14 | Automatic retry of undelivered messages | A failed direct message to a favourite is resent when that node is heard from again. | Possibly — see below; the mechanism is general, the favourites-only scope is a fork choice. |
+| 15 | Return to camp | A map button gives bearing and distance back to the nearest base camp, measured from the phone's own GPS. | Partly — the compass/`Node` decoupling is upstreamable on its own; the hard-coded camps are not. |
+| 16 | Landmark distances measured from the phone (fdroid) | The distance and bearing in each landmark marker's title now come from the phone's GPS rather than our node's last reported position. | **Yes** — the phone's fix is fresher and more accurate; nothing here is trip-specific. |
 
 ### 6. IGN Géoportail tile sources, and why the map is moving to osmdroid
 
@@ -182,3 +184,38 @@ the manual resend button agree on which failures are permanent.
 
 Upstreamable in principle — the mechanism is not fork-specific and the gap it fills is real for anyone whose contacts
 go out of range. The favourites-only scope and the fixed intervals would need to become settings first.
+
+### 15. Return to camp
+
+A second map-toolbar button opens the existing compass dial on the nearest base camp, giving bearing and distance back
+to somewhere with a roof. It works with the radio off, out of range, or flat: the phone supplies where you are and the
+camp is a compiled-in coordinate, so nothing in the measurement touches the mesh.
+
+- **The compass already used the phone's GPS**, which was the surprise. `CompassViewModel` has always injected
+  `PhoneLocationProvider` for *your* position and used the node only as the *target*. So this change is entirely on the
+  target side; no positioning code was touched.
+- **Only the two camps are candidates**, not all four landmarks. The Coq-de-Roche trail is 1.7 km from Camp Patawa, so
+  over the full landmark set it would win "nearest" for anyone walking it — and be sent to a trail with no shelter.
+  `Landmark.isBaseCamp` marks the two places we sleep; `LandmarkGeographyTest` fails if that distinction is lost.
+- **"Nearest" is decided automatically only because the camps are 32 km apart.** You are staying at one or the other,
+  never between them, so the choice cannot flicker as the fix wanders. That reasoning does not survive being applied to
+  points a few hundred metres apart.
+- **The button is hidden until the phone has a fix**, matching the rule already used for the favourite-node shortcut: a
+  control that is offered must do something when pressed. The sheet also closes itself if the fix is lost while open,
+  because a dial left frozen on screen reads as "the camp is that way".
+- **`CompassTarget` decouples the dial from `Node`.** A camp has no node number, never moves and carries no position
+  report, so the uncertainty and "last heard" lines fall away on their own — both are derived from the position proto a
+  node target carries and a fixed point does not.
+
+The `CompassTarget` split is upstreamable on its own and would let the official app point the compass at a waypoint.
+The camps themselves are trip data and stay here.
+
+### 16. Landmark distances measured from the phone
+
+The distance and bearing in each landmark marker's title used to be measured from our own node's last reported
+position. They now come from the phone's GPS.
+
+The node broadcasts a position every few minutes at best, travels in a pocket or strapped to a pack, and reports a fix
+taken under whatever sky it had at the time. The phone is in your hand at the moment you read a distance off a marker
+and decide to walk on it. Upstreamable as a straight improvement — there is nothing trip-specific about preferring the
+better fix.

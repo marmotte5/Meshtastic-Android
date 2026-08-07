@@ -337,11 +337,14 @@ fun MapView(
         )
     var hasAppliedInitialNodeBounds by remember { mutableStateOf(initialCameraPosition != null) }
 
-    // Fixed camps, always drawn. Keyed on our own position so the distance and bearing in each marker's title stay
-    // current as we move — that measurement is what makes them useful for walking back.
-    val ourNode by mapViewModel.ourNodeInfo.collectAsStateWithLifecycle()
-    val ourLatitude = ourNode?.validPosition?.let { ourNode?.latitude }
-    val ourLongitude = ourNode?.validPosition?.let { ourNode?.longitude }
+    // Fixed camps, always drawn. Keyed on the phone's own position so the distance and bearing in each marker's title
+    // stay current as we move — that measurement is what makes them useful for walking back.
+    //
+    // The phone's GPS, not our node's: the node reports every few minutes at best and rides in a pack, so its position
+    // can be a kilometre stale by the time you read a distance off a marker and start walking on it.
+    val phonePosition by mapViewModel.phonePosition.collectAsStateWithLifecycle()
+    val ourLatitude = phonePosition?.latitude
+    val ourLongitude = phonePosition?.longitude
     DisposableEffect(map, ourLatitude, ourLongitude) {
         val markers = createLandmarkMarkers(map, ourLatitude, ourLongitude)
         map.overlays.addAll(markers)
@@ -352,6 +355,11 @@ fun MapView(
             map.invalidate()
         }
     }
+
+    // Which camp "return to camp" heads for. Recomputed as the fix lands and then improves, so the button works whether
+    // the phone already had a position when the map opened or only acquires one a minute later under canopy.
+    val nearestCamp = remember(ourLatitude, ourLongitude) { nearestBaseCamp(ourLatitude, ourLongitude) }
+    var showCampCompass by remember { mutableStateOf(false) }
 
     // Tracks sit just above the offline archive and below the node markers: the line shows where someone has been,
     // the marker where they are, and the marker has to stay on top to remain tappable.
@@ -886,6 +894,9 @@ fun MapView(
                     // Same rule as the Google map: only offered once a favourite node has a known position, so the
                     // button never appears as a control that does nothing. See FORK.md.
                     onFindFavoriteClick = favoriteNodeToFind?.let { node -> { navigateToNodeCompass(node.num) } },
+                    // Same rule again: hidden until the phone has a fix, because without one there is no way to tell
+                    // which camp is nearest and the sheet would open on an empty dial.
+                    onReturnToCampClick = nearestCamp?.let { { showCampCompass = true } },
                     // No filter button either: the node filters go unused here, and the toolbar is meant to be read at
                     // a glance. The dropdown is still wired, so flipping this back on restores it.
                     showFilter = false,
@@ -1127,6 +1138,14 @@ fun MapView(
             },
         )
     }
+
+    // Closes itself if the fix is lost while open: without a position there is no nearest camp to point at, and an
+    // empty dial left on screen would be read as "the camp is that way".
+    nearestCamp
+        ?.takeIf { showCampCompass }
+        ?.let { camp ->
+            ReturnToCampSheet(camp = camp, displayUnits = displayUnits, onDismiss = { showCampCompass = false })
+        }
 }
 
 /** F-Droid main map filter dropdown — favorites, waypoints, precision circle, and last-heard time filter slider. */

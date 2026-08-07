@@ -35,7 +35,9 @@ import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.compass_find_favorite
+import org.meshtastic.core.resources.compass_return_to_camp
 import org.meshtastic.core.resources.map_filter
+import org.meshtastic.core.resources.map_label_camp
 import org.meshtastic.core.resources.map_label_coverage
 import org.meshtastic.core.resources.map_label_filter
 import org.meshtastic.core.resources.map_label_find
@@ -51,6 +53,7 @@ import org.meshtastic.core.ui.icon.LocationDisabled
 import org.meshtastic.core.ui.icon.MapCompass
 import org.meshtastic.core.ui.icon.MeshtasticIcons
 import org.meshtastic.core.ui.icon.MyLocation
+import org.meshtastic.core.ui.icon.PinDrop
 import org.meshtastic.core.ui.icon.Refresh
 import org.meshtastic.core.ui.icon.Route
 import org.meshtastic.core.ui.icon.Tune
@@ -91,6 +94,7 @@ fun MapControlsOverlay(
     isRefreshing: Boolean = false,
     onRefresh: () -> Unit = {},
     onFindFavoriteClick: (() -> Unit)? = null,
+    onReturnToCampClick: (() -> Unit)? = null,
     showFilter: Boolean = true,
 ) {
     HorizontalFloatingToolbar(
@@ -103,16 +107,7 @@ fun MapControlsOverlay(
         // Compass
         CompassButton(onClick = onCompassClick, bearing = bearing, isFollowing = followPhoneBearing)
 
-        // Shortcut to the bearing-and-distance compass for the favourite node. Shown only when there is a favourite
-        // with a known position, so it never appears as a button that does nothing.
-        onFindFavoriteClick?.let { onClick ->
-            MapButton(
-                icon = MeshtasticIcons.Route,
-                contentDescription = stringResource(Res.string.compass_find_favorite),
-                label = stringResource(Res.string.map_label_find),
-                onClick = onClick,
-            )
-        }
+        CompassShortcuts(onFindFavoriteClick, onReturnToCampClick)
 
         // Filter button + dropdown
         if (showFilter) {
@@ -165,6 +160,36 @@ fun MapControlsOverlay(
             contentDescription = stringResource(Res.string.toggle_my_position),
             label = stringResource(Res.string.map_label_position),
             onClick = onToggleLocationTracking,
+        )
+    }
+}
+
+/**
+ * The two "point me at something" shortcuts: the favourite node, which moves, and the nearest base camp, which does
+ * not.
+ *
+ * Each appears only when the caller has something to point at — a favourite with a known position, a fix good enough to
+ * tell which camp is nearest — so neither is ever a button that does nothing when pressed.
+ */
+@Composable
+private fun CompassShortcuts(onFindFavoriteClick: (() -> Unit)?, onReturnToCampClick: (() -> Unit)?) {
+    onFindFavoriteClick?.let { onClick ->
+        MapButton(
+            icon = MeshtasticIcons.Route,
+            contentDescription = stringResource(Res.string.compass_find_favorite),
+            label = stringResource(Res.string.map_label_find),
+            onClick = onClick,
+        )
+    }
+
+    // A different icon from the one above on purpose: that shortcut chases someone who moves, this one is a fixed
+    // place that is always exactly where it was.
+    onReturnToCampClick?.let { onClick ->
+        MapButton(
+            icon = MeshtasticIcons.PinDrop,
+            contentDescription = stringResource(Res.string.compass_return_to_camp),
+            label = stringResource(Res.string.map_label_camp),
+            onClick = onClick,
         )
     }
 }
