@@ -127,6 +127,9 @@ import org.meshtastic.core.resources.map_download_errors
 import org.meshtastic.core.resources.map_download_region
 import org.meshtastic.core.resources.map_label_style
 import org.meshtastic.core.resources.map_node_popup_details
+import org.meshtastic.core.resources.map_offline_coverage
+import org.meshtastic.core.resources.map_offline_coverage_all
+import org.meshtastic.core.resources.map_offline_coverage_missing
 import org.meshtastic.core.resources.map_offline_import
 import org.meshtastic.core.resources.map_offline_import_failed
 import org.meshtastic.core.resources.map_offline_imported
@@ -311,6 +314,7 @@ fun MapView(
     var triggerLocationToggleAfterPermission by remember { mutableStateOf(false) }
 
     val offlineMapFile by mapViewModel.offlineMapFile.collectAsStateWithLifecycle()
+    val offlineMapCoverage by mapViewModel.offlineMapCoverage.collectAsStateWithLifecycle()
     // Several hundred megabytes take a while and can fail — a phone short on space is the obvious way. Say so, rather
     // than leaving the map looking merely uneventful and the archive silently absent.
     LaunchedEffect(mapViewModel) {
@@ -541,6 +545,12 @@ fun MapView(
             map.toggleMyLocation(follow = false)
         }
     }
+
+    // osmdroid stops the location provider from MapView.onPause() and MyLocationNewOverlay.onDetach(), and neither is
+    // guaranteed here: the MapView is kept alive with setDestroyMode(false) and nothing calls onDetach on it, so
+    // leaving this screen for another one in the same activity can leave the provider running with no map to feed.
+    // That used to require someone to have switched tracking on; since it is enabled on open, it would be every visit.
+    DisposableEffect(myLocationOverlay) { onDispose { myLocationOverlay?.disableMyLocation() } }
 
     // Keep screen on only when the user switched tracking on themselves. Tied to the overlay's mere existence, the
     // auto-enable above would hold the screen awake for as long as the map is open — days of it, on a trip whose
@@ -1007,6 +1017,7 @@ fun MapView(
         MapStyleDialog(
             selectedMapStyle = mapViewModel.mapStyleId,
             hasOfflineMap = offlineMapFile != null,
+            coverage = offlineMapCoverage,
             onDismiss = { showMapStyleDialog = false },
             onSelectMapStyle = {
                 mapViewModel.mapStyleId = it
@@ -1310,6 +1321,7 @@ private fun FdroidMainMapFilterDropdown(
 private fun MapStyleDialog(
     selectedMapStyle: Int,
     hasOfflineMap: Boolean,
+    coverage: OfflineMapCoverage?,
     onDismiss: () -> Unit,
     onSelectMapStyle: (Int) -> Unit,
     onImportOfflineMap: () -> Unit,
@@ -1336,6 +1348,21 @@ private fun MapStyleDialog(
         if (hasOfflineMap) {
             ListItem(
                 text = stringResource(Res.string.map_offline_imported),
+                // The one question that cannot be answered once you are in the forest: does this file actually have
+                // tiles where we are going, at a zoom worth walking on?
+                supportingText =
+                coverage?.let {
+                    val places =
+                        if (it.missing.isEmpty()) {
+                            stringResource(Res.string.map_offline_coverage_all)
+                        } else {
+                            stringResource(
+                                Res.string.map_offline_coverage_missing,
+                                it.missing.joinToString { landmark -> landmark.name },
+                            )
+                        }
+                    stringResource(Res.string.map_offline_coverage, it.minZoom, it.maxZoom, places)
+                },
                 trailingIcon = MeshtasticIcons.Check,
                 onClick = {},
             )

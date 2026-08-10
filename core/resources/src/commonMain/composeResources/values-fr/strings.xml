@@ -1476,4 +1476,6 @@
     <string name="map_offline_import_failed">Échec du chargement de la carte hors-ligne</string>
     <string name="map_daily_track">Afficher la trace du jour</string>
     <string name="map_label_daily_track">Trace</string>
+    <string name="map_offline_coverage_all">tous les repères couverts</string>
+    <string name="map_offline_coverage_missing">hors zone : %1$s</string>
 </resources>

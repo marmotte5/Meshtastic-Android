@@ -33,6 +33,7 @@ fine for personal use. They must be changed before any distribution beyond that.
 | 16 | Landmark distances measured from the phone (fdroid) | The distance and bearing in each landmark marker's title now come from the phone's GPS rather than our node's last reported position. | **Yes** — the phone's fix is fresher and more accurate; nothing here is trip-specific. |
 | 17 | Own position shown by default | The my-location marker is on from the moment the map opens, with the keep-screen-on flag decoupled from it. | Possibly — the default is opinionated; decoupling the screen flag is a fix in its own right. |
 | 18 | Today's track | A toolbar button draws where the phone has been today, recorded every 2 min 30 by the service and wiped at the day's turn. | Partly — the `holdsLocationAccess` gate is general; the interval and daily wipe are this trip's shape. |
+| 19 | Offline archive coverage | The map-style dialog reports the imported archive's zoom range and which landmarks actually have a tile. | Possibly — reading real coverage rather than declared `bounds` is general; checking it against this trip's landmarks is not. |
 
 ### 6. IGN Géoportail tile sources, and why the map is moving to osmdroid
 
@@ -362,3 +363,35 @@ reverted. It had been run as `:core:data:testAndroidHostTest` while the test liv
 quietly when a `--tests` filter matches nothing. Re-run on the right task it fails as it should. This is why each fix
 here is checked by reintroducing the bug rather than by watching a green test: a test that never runs is
 indistinguishable from one that passes.
+
+### 19. What the offline archive actually covers
+
+The map-style dialog now shows the imported archive's zoom range and which of the trip's landmarks have a tile at the
+highest zoom — "Zoom 8–16 · tous les repères couverts", or the names of the ones that are not.
+
+This answers the only question about the offline map that cannot be answered once you are in the forest, and that had
+so far been left to hope and a reminder to check by hand. Coverage is established by looking each landmark's tile up
+directly rather than reading the archive's declared `bounds`: the MBTiles format makes that metadata optional, many
+producers omit it, and where present it describes what the export was meant to contain rather than what it managed to.
+The lookup hits the tiles table's primary key, so it stays cheap on a several-hundred-megabyte file.
+
+The trap worth naming is the row convention. MBTiles counts rows from the south (TMS); everything else in the app
+counts from the north. Getting it backwards does not fail loudly — it looks up the tile mirrored across the equator,
+which at 4°N is a nearby, entirely plausible row that simply holds no tile. The conversion is pinned against tile
+coordinates computed outside the app, because the other tests build their fixtures with the same functions the reader
+uses and a symmetric mistake would agree with itself and pass.
+
+### Audit: the location provider outlived the map
+
+osmdroid stops `MyLocationNewOverlay`'s provider from `MapView.onPause()` and `MyLocationNewOverlay.onDetach()`.
+Neither is guaranteed on this screen: the MapView is kept alive with `setDestroyMode(false)` and nothing calls
+`onDetach` on it, so leaving the map for another screen in the same activity could leave the provider registered with
+no map to feed it. That previously required someone to have switched tracking on by hand; since the marker is enabled
+when the map opens, it would have been every visit — a GPS left running for the rest of the day.
+
+Now disposed explicitly with the overlay.
+
+Also checked and found sound this round: the alarm-stream notification. The `Alert` channel already carried
+`setBypassDnd(true)` and the alarm-stream audio attributes upstream — this fork only routes favourites' messages to it
+— so the Android rule that a notification channel's settings are fixed at creation does not bite here. An upgrade
+keeps the configuration the feature depends on.

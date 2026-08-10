@@ -197,6 +197,18 @@ class MapViewModel(
      */
 
     /**
+     * What the imported archive actually holds: its zoom range, and which of the trip's landmarks have a tile.
+     *
+     * The one question that cannot be answered once you are in the forest. Read from the archive rather than trusted
+     * from its declared `bounds`, which the format makes optional and which describes what the export was meant to
+     * contain rather than what it does.
+     */
+    val offlineMapCoverage: StateFlow<OfflineMapCoverage?> =
+        offlineMapFile
+            .map { file -> file?.let { withContext(dispatchers.io) { readOfflineMapCoverage(it) } } }
+            .stateInWhileSubscribed(initialValue = null)
+
+    /**
      * Whether the last [importOfflineMap] worked, for the screen to report.
      *
      * Reported rather than only logged: the copy is several hundred megabytes and can genuinely fail — a phone short on
