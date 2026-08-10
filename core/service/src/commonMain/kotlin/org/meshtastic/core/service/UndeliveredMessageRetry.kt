@@ -107,6 +107,11 @@ class UndeliveredMessageRetry(
         // Still marked in flight: give the mesh its own retransmits a chance before piling on.
         status == MessageStatus.ENROUTE && timestamp - time < STALE_ENROUTE_MILLIS -> false
 
+        // Recently queued: the send worker is presumably still on it, and stepping in now would replace its work
+        // for no reason. Older than that, the worker has either failed and backed off — its backoff reaches hours —
+        // or lost the message entirely, and re-enqueuing is the only thing that moves it.
+        status == MessageStatus.QUEUED && timestamp - time < STALE_QUEUED_MILLIS -> false
+
         else -> timestamp - (lastAttemptMillis[id] ?: 0L) >= RETRY_INTERVAL_MILLIS
     }
 
@@ -140,5 +145,14 @@ class UndeliveredMessageRetry(
 
         /** How long a message may sit in flight before it is treated as lost rather than merely slow. */
         const val STALE_ENROUTE_MILLIS = 30L * 60 * 1000
+
+        /**
+         * How long a message may sit queued for the radio before this steps in.
+         *
+         * Re-enqueuing is cheap and safe — the work is unique per packet id and replaces itself — but doing it while
+         * the send worker is legitimately mid-attempt would only reset its progress, so freshly queued messages are
+         * left alone.
+         */
+        const val STALE_QUEUED_MILLIS = 30L * 60 * 1000
     }
 }

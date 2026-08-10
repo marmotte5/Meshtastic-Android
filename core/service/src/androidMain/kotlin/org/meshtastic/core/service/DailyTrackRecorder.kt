@@ -203,6 +203,12 @@ class DailyTrackRecorder(private val context: Context, private val dispatchers: 
                     mutableTrack.value
                 }
 
+            // `getCurrentLocation` is allowed to hand back a cached fix when it cannot get a fresh one, which under
+            // canopy or inside a tent is the normal outcome rather than the exceptional one. Appending it anyway would
+            // write the same fix every cycle: hundreds of identical points stacked on one spot, a file growing for no
+            // information, and a line that says someone stood still in a place they had already left.
+            if (existing.lastOrNull()?.timeMillis == point.timeMillis) return@withLock
+
             store.append(point)
             mutableTrack.value = existing + point
         }

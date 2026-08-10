@@ -231,6 +231,43 @@ class UndeliveredMessageRetryTest {
     }
 
     @Test
+    fun `leaves a freshly queued message to the send worker`() = runTest(UnconfinedTestDispatcher()) {
+        // Just handed to the worker: stepping in now would only replace the work it is already doing.
+        val justQueued =
+            failedMessage(id = 42, to = "!node7").apply {
+                status = MessageStatus.QUEUED
+                time = currentMillis
+            }
+        everySuspend { packetRepository.getUndeliveredPackets(any()) } returns listOf(justQueued)
+
+        startWatching()
+        nodeDb.value = mapOf(7 to favourite(num = 7, lastHeard = 1_000))
+        runCurrent()
+
+        verify(exactly(0)) { workerManager.enqueueSendMessage(any()) }
+    }
+
+    @Test
+    fun `resends a message still queued long after the worker should have sent it`() =
+        runTest(UnconfinedTestDispatcher()) {
+            // The state SendMessageWorker leaves behind on every failure, including the ordinary one of the radio
+            // being disconnected. Its own retry backs off to hours, so without this the message can outlast the
+            // recipient coming back into range — the exact moment this whole class exists to act on.
+            val stuck =
+                failedMessage(id = 42, to = "!node7").apply {
+                    status = MessageStatus.QUEUED
+                    time = currentMillis - STALE_QUEUED_MILLIS
+                }
+            everySuspend { packetRepository.getUndeliveredPackets(any()) } returns listOf(stuck)
+
+            startWatching()
+            nodeDb.value = mapOf(7 to favourite(num = 7, lastHeard = 1_000))
+            runCurrent()
+
+            verify(exactly(1)) { workerManager.enqueueSendMessage(42) }
+        }
+
+    @Test
     fun `sweeps on the first node map so opening the app next to someone flushes what is owed`() =
         runTest(UnconfinedTestDispatcher()) {
             val message = failedMessage(id = 42, to = "!node7")
@@ -297,6 +334,7 @@ class UndeliveredMessageRetryTest {
         const val GIVE_UP_AFTER_MILLIS = 7L * 24 * 60 * 60 * 1000
         const val RETRY_INTERVAL_MILLIS = 30L * 60 * 1000
         const val STALE_ENROUTE_MILLIS = 30L * 60 * 1000
+        const val STALE_QUEUED_MILLIS = 30L * 60 * 1000
 
         /** Comfortably past any plausible fixed retry cap, which is the point of the test. */
         const val TOTAL_ATTEMPTS = 12

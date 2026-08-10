@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.runTest
 import org.meshtastic.core.database.entity.MyNodeEntity
 import org.meshtastic.core.di.CoroutineDispatchers
 import org.meshtastic.core.model.DataPacket
+import org.meshtastic.core.model.MessageStatus
 import org.meshtastic.core.testing.FakeDatabaseProvider
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -82,5 +83,57 @@ abstract class CommonPacketRepositoryTest {
     fun `clearAllUnreadCounts works with real DB`() = runTest(testDispatcher) {
         repository.clearAllUnreadCounts()
         // No exception thrown
+    }
+
+    /**
+     * Which delivery states the automatic retry is even allowed to see.
+     *
+     * Worth its own test against a real database rather than being left to the sweep's own tests: those supply their
+     * packets directly, so a state filtered out here would never reach them and they would still pass. The two halves
+     * have to agree, and this is the half that decides what exists.
+     */
+    @Test
+    fun `getUndeliveredPackets returns every state that leaves a message unaccounted for`() = runTest(testDispatcher) {
+        val myNodeNum = 1
+        dbProvider.currentDb.value
+            .nodeInfoDao()
+            .setMyNodeInfo(
+                MyNodeEntity(
+                    myNodeNum = myNodeNum,
+                    model = "model",
+                    firmwareVersion = "1.0",
+                    couldUpdate = false,
+                    shouldUpdate = false,
+                    currentPacketId = 0L,
+                    messageTimeoutMsec = 0,
+                    minAppVersion = 0,
+                    maxChannels = 0,
+                    hasWifi = false,
+                ),
+            )
+
+        val states =
+            mapOf(
+                1 to MessageStatus.ERROR,
+                2 to MessageStatus.ENROUTE,
+                // Never reached the radio: what the send worker leaves behind on every failure, including the radio
+                // simply being disconnected. Nothing else sweeps it, so leaving it out strands the message
+                // silently.
+                3 to MessageStatus.QUEUED,
+                4 to MessageStatus.DELIVERED,
+                5 to MessageStatus.RECEIVED,
+            )
+        states.forEach { (id, status) ->
+            repository.savePacket(
+                myNodeNum,
+                "contact$id",
+                DataPacket(to = "!abcd", bytes = okio.ByteString.EMPTY, dataType = 1, id = id, status = status),
+                receivedTime = 1_000L,
+            )
+        }
+
+        val undelivered = repository.getUndeliveredPackets(sentSince = 0L).map { it.id }.toSet()
+
+        assertEquals(setOf(1, 2, 3), undelivered)
     }
 }

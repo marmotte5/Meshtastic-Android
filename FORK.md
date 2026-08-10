@@ -331,3 +331,34 @@ reload cannot drop a point that was just appended.
 right when someone asks for their position and wrong when the marker merely appears because the map opened: it
 overrode the saved camera position and snapped back on every fix as soon as anyone panned away to look at a camp.
 Following is now a parameter — set by the button, not by the automatic display.
+
+### Audit: the retry was blind to the state its own send path produces
+
+`SendMessageWorker` sets `MessageStatus.QUEUED` on **every** failure, including the ordinary one of the radio being
+disconnected, and then returns `Result.retry()` — whose WorkManager backoff climbs to hours. Nothing swept that state:
+not this retry, whose `UNDELIVERED_STATUSES` covered only `ERROR` and `ENROUTE`, and not the manual resend button,
+which does not offer `QUEUED` either.
+
+So the most ordinary sequence on this trip — write to someone whose T-Echo is off, worker fails, backoff climbs, they
+switch it back on and walk into range — produced nothing. That reappearance is the exact moment this whole class exists
+to act on.
+
+Worse, the retry itself sets `QUEUED` before re-enqueuing. A message that failed afterwards moved from `ERROR`
+(red icon, manually retryable) into `QUEUED` (invisible, swept by nothing), so the feature was *reducing*
+recoverability in the case it was meant to improve.
+
+`QUEUED` now counts as undelivered, guarded by the same 30-minute staleness rule already used for `ENROUTE` so a
+message the worker is legitimately mid-attempt on is left alone. Re-enqueuing is safe and useful: the work is unique per
+packet id under `ExistingWorkPolicy.REPLACE`, so it replaces a pending attempt and resets the backoff rather than
+waiting it out.
+
+Also fixed: the daily track recorded duplicate points. `getCurrentLocation` may hand back a cached fix when it cannot
+obtain a fresh one, which under canopy is the normal outcome — appending it anyway wrote the same fix every cycle,
+stacking hundreds of identical points on one spot and drawing a line that claimed someone stood still somewhere they
+had already left. Skipped when the fix timestamp matches the last recorded point.
+
+**A note on the testing, because it nearly went wrong.** The first run of the new repository test *passed* with the fix
+reverted. It had been run as `:core:data:testAndroidHostTest` while the test lives in `jvmTest`, and Gradle succeeds
+quietly when a `--tests` filter matches nothing. Re-run on the right task it fails as it should. This is why each fix
+here is checked by reintroducing the bug rather than by watching a green test: a test that never runs is
+indistinguishable from one that passes.
