@@ -256,4 +256,40 @@ class ForegroundStartPolicyTest {
                 }
         }
     }
+
+    @Test
+    fun `background location work is gated on actually holding the type`() {
+        // The gate that decides whether the daily track records at all. A service that fell back to connectedDevice —
+        // which is what every background start does from Android 14 — would otherwise run the recorder against a
+        // location API that returns nothing, and leave an empty track with no sign of why.
+        assertTrue(ForegroundStartPolicy.holdsLocationAccess(CONNECTED_DEVICE or LOCATION, sdkInt = ANDROID_14))
+        assertFalse(ForegroundStartPolicy.holdsLocationAccess(CONNECTED_DEVICE, sdkInt = ANDROID_14))
+    }
+
+    @Test
+    fun `before service types existed there was nothing to hold`() {
+        // Pre-Android 10 there is no type and no background-location restriction either, so refusing here would turn
+        // the feature off on the oldest phones for a rule that does not apply to them.
+        assertTrue(ForegroundStartPolicy.holdsLocationAccess(foregroundServiceType = 0, sdkInt = ANDROID_10 - 1))
+    }
+
+    @Test
+    fun `what the policy claims is what the gate accepts`() {
+        // The two functions must agree, or the recorder runs exactly when it cannot work.
+        listOf(ANDROID_10, ANDROID_12, ANDROID_13, ANDROID_14, ANDROID_17).forEach { sdk ->
+            listOf(true, false).forEach { inForeground ->
+                val claimed =
+                    ForegroundStartPolicy.foregroundServiceType(
+                        hasLocationPermission = true,
+                        appInForeground = inForeground,
+                        sdkInt = sdk,
+                    )
+                assertEquals(
+                    sdk < ANDROID_14 || inForeground,
+                    ForegroundStartPolicy.holdsLocationAccess(claimed, sdkInt = sdk),
+                    "API $sdk, foreground=$inForeground",
+                )
+            }
+        }
+    }
 }

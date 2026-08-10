@@ -277,6 +277,10 @@ fun MapView(
     var downloadRegionBoundingBox: BoundingBox? by remember { mutableStateOf(null) }
     var myLocationOverlay: MyLocationNewOverlay? by remember { mutableStateOf(null) }
 
+    // Distinguishes "shown because the map opened" from "the user pressed the button", which is what decides whether
+    // the screen is held awake. See the keep-screen-on effect below.
+    var userAskedForLocation by remember { mutableStateOf(false) }
+
     // Geofence box authoring: when geofenceBoxDraft is non-null the user is positioning a rectangle (reusing the
     // tile-download rectangle machinery) that becomes the draft's bounding box on confirm. Kept distinct from the
     // tile-download box (downloadRegionBoundingBox) so the two rectangle modes never collide.
@@ -375,6 +379,10 @@ fun MapView(
     val nearestCamp = remember(ourLatitude, ourLongitude) { nearestBaseCamp(ourLatitude, ourLongitude) }
     var showCampCompass by remember { mutableStateOf(false) }
 
+    // Off until asked for: the line covers the whole day's walking and would otherwise be the first thing on the map
+    // every time it opens, over the ground you are currently standing on.
+    var showDailyTrack by remember { mutableStateOf(false) }
+
     // Offline archive drawn above the base tiles but below everything else: index 0 keeps it under the node markers,
     // waypoints and clusters, which are appended later and must stay visible on top of it.
     //
@@ -398,9 +406,16 @@ fun MapView(
 
     // Tracks sit just above the offline archive and below the node markers: the line shows where someone has been,
     // the marker where they are, and the marker has to stay on top to remain tappable.
+    //
+    // Today's own track shares this effect rather than getting its own. Two effects both inserting relative to the
+    // archive is exactly the arrangement that once buried the node tracks underneath it; one effect owning the whole
+    // band keeps the order decided in a single place.
     val nodeTracks by mapViewModel.nodeTracks.collectAsStateWithLifecycle()
-    DisposableEffect(map, nodeTracks, offlineArchiveOverlay) {
-        val overlays = createNodeTrackOverlays(map, nodeTracks)
+    val dailyTrack by mapViewModel.dailyTrack.collectAsStateWithLifecycle()
+    DisposableEffect(map, nodeTracks, dailyTrack, showDailyTrack, offlineArchiveOverlay) {
+        val overlays =
+            listOfNotNull(createDailyTrackOverlay(dailyTrack).takeIf { showDailyTrack }) +
+                createNodeTrackOverlays(map, nodeTracks)
         // Not index 0: the archive is already there, and inserting alongside it would bury the tracks underneath an
         // overlay that is opaque over exactly this trip's ground. See [trackOverlayIndex].
         map.overlays.addAll(trackOverlayIndex(map.overlays, offlineArchiveOverlay), overlays)
@@ -504,15 +519,28 @@ fun MapView(
     // Effect to toggle MyLocation after permission is granted
     LaunchedEffect(locationPermission.isGranted) {
         if (locationPermission.isGranted && triggerLocationToggleAfterPermission) {
+            userAskedForLocation = true
             map.toggleMyLocation()
             triggerLocationToggleAfterPermission = false
         }
     }
 
-    // Keep screen on while location tracking is active
-    LaunchedEffect(myLocationOverlay) {
+    // Own position shown from the moment the map opens, rather than waiting to be asked for. Knowing where you are is
+    // the reason this screen exists on this trip; making it a thing to remember to switch on is how it ends up off.
+    // Silent when the prerequisites are missing: no permission or location switched off means no marker and no prompt,
+    // because the map opening is not the moment to interrogate someone.
+    LaunchedEffect(map) {
+        if (locationPermission.isGranted && !context.gpsDisabled() && myLocationOverlay == null) {
+            map.toggleMyLocation()
+        }
+    }
+
+    // Keep screen on only when the user switched tracking on themselves. Tied to the overlay's mere existence, the
+    // auto-enable above would hold the screen awake for as long as the map is open — days of it, on a trip whose
+    // limiting resource is battery.
+    LaunchedEffect(myLocationOverlay, userAskedForLocation) {
         val activity = context as? android.app.Activity ?: return@LaunchedEffect
-        if (myLocationOverlay != null) {
+        if (myLocationOverlay != null && userAskedForLocation) {
             activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -945,7 +973,11 @@ fun MapView(
                     // whole point is working without a network. The sheet stays wired; only the button is gone.
                     onSitePlannerClick = null,
                     isLocationTrackingEnabled = myLocationOverlay != null,
+                    onToggleDailyTrackClick = { showDailyTrack = !showDailyTrack },
+                    isDailyTrackVisible = showDailyTrack,
                     onToggleLocationTracking = {
+                        // Pressing the button is what earns the screen staying awake; opening the map is not.
+                        userAskedForLocation = myLocationOverlay == null
                         when {
                             locationPermission.isGranted -> map.toggleMyLocation()
 

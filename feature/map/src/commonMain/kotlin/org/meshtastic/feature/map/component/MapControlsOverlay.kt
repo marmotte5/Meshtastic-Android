@@ -36,9 +36,11 @@ import org.jetbrains.compose.resources.stringResource
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.compass_find_favorite
 import org.meshtastic.core.resources.compass_return_to_camp
+import org.meshtastic.core.resources.map_daily_track
 import org.meshtastic.core.resources.map_filter
 import org.meshtastic.core.resources.map_label_camp
 import org.meshtastic.core.resources.map_label_coverage
+import org.meshtastic.core.resources.map_label_daily_track
 import org.meshtastic.core.resources.map_label_filter
 import org.meshtastic.core.resources.map_label_find
 import org.meshtastic.core.resources.map_label_north
@@ -49,6 +51,7 @@ import org.meshtastic.core.resources.refresh
 import org.meshtastic.core.resources.site_planner
 import org.meshtastic.core.resources.toggle_my_position
 import org.meshtastic.core.ui.icon.CellTower
+import org.meshtastic.core.ui.icon.History
 import org.meshtastic.core.ui.icon.LocationDisabled
 import org.meshtastic.core.ui.icon.MapCompass
 import org.meshtastic.core.ui.icon.MeshtasticIcons
@@ -95,6 +98,8 @@ fun MapControlsOverlay(
     onRefresh: () -> Unit = {},
     onFindFavoriteClick: (() -> Unit)? = null,
     onReturnToCampClick: (() -> Unit)? = null,
+    onToggleDailyTrackClick: (() -> Unit)? = null,
+    isDailyTrackVisible: Boolean = false,
     showFilter: Boolean = true,
 ) {
     HorizontalFloatingToolbar(
@@ -108,6 +113,18 @@ fun MapControlsOverlay(
         CompassButton(onClick = onCompassClick, bearing = bearing, isFollowing = followPhoneBearing)
 
         CompassShortcuts(onFindFavoriteClick, onReturnToCampClick)
+
+        // Today's own walk, drawn on demand. Tinted while showing, because a line that is simply absent looks the same
+        // as one that has not been switched on.
+        onToggleDailyTrackClick?.let { onClick ->
+            MapButton(
+                icon = MeshtasticIcons.History,
+                contentDescription = stringResource(Res.string.map_daily_track),
+                label = stringResource(Res.string.map_label_daily_track),
+                iconTint = if (isDailyTrackVisible) MaterialTheme.colorScheme.primary else null,
+                onClick = onClick,
+            )
+        }
 
         // Filter button + dropdown
         if (showFilter) {

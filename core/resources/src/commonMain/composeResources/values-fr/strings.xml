@@ -1474,4 +1474,6 @@
     <string name="compass_find_favorite">Où est mon contact</string>
     <string name="compass_return_to_camp">Retour au camp</string>
     <string name="map_offline_import_failed">Échec du chargement de la carte hors-ligne</string>
+    <string name="map_daily_track">Afficher la trace du jour</string>
+    <string name="map_label_daily_track">Trace</string>
 </resources>
