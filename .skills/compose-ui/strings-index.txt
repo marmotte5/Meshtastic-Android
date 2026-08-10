@@ -965,6 +965,9 @@ map_label_refresh
 map_label_style
 map_layer_formats
 map_node_popup_details
+map_offline_coverage
+map_offline_coverage_all
+map_offline_coverage_missing
 map_offline_import
 map_offline_import_failed
 map_offline_imported
