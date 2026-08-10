@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.annotation.Single
 import org.meshtastic.core.common.hasLocationPermission
@@ -134,6 +136,9 @@ class DailyTrackRecorder(private val context: Context, private val dispatchers: 
     private val store = DailyTrackStore(File(File(context.filesDir, TRACK_DIRECTORY), TRACK_FILE))
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
 
+    /** Serialises the recording loop against the reload [start] fires, which run on separate coroutines. */
+    private val mutex = Mutex()
+
     private var job: Job? = null
     private var currentDay: LocalDate? = null
 
@@ -145,15 +150,20 @@ class DailyTrackRecorder(private val context: Context, private val dispatchers: 
     init {
         // The map can be opened before the service ever starts recording; without this it would show an empty track
         // while a perfectly good one sits on disk.
-        scope.launch { loadToday() }
+        scope.launch { mutex.withLock { loadToday() } }
     }
 
     /** Idempotent: repeated calls (one per `onStartCommand`) leave a single recording loop running. */
     fun start() {
+        // Reloaded even when the loop is already running, which is the point. `start()` arrives on every
+        // `onStartCommand`, and `MainActivity.onStart()` re-issues one on every app open — the exact moment yesterday's
+        // line would otherwise still be on screen, because the wipe is triggered by a fix landing on the new day and
+        // the first of those is minutes away.
+        scope.launch { mutex.withLock { loadToday() } }
+
         if (job?.isActive == true) return
         job =
             scope.launch {
-                loadToday()
                 while (isActive) {
                     recordOne()
                     delay(INTERVAL_MILLIS)
@@ -176,21 +186,26 @@ class DailyTrackRecorder(private val context: Context, private val dispatchers: 
     private suspend fun recordOne() {
         val location = withTimeoutOrNull(FIX_TIMEOUT_MILLIS) { awaitSingleFix() } ?: return
         val point = TrackPoint(location.time, location.latitude, location.longitude)
-        val zone = ZoneId.systemDefault()
-        val day = point.dayIn(zone)
 
-        // A fix landing on a new day is the trigger for the wipe: re-reading prunes the file, and what comes back is
-        // an empty list to start the new day's line from.
-        val existing =
-            if (day != currentDay) {
-                currentDay = day
-                store.read(day, zone)
-            } else {
-                mutableTrack.value
-            }
+        // Held against the reload above, which runs on its own coroutine: without it, a reload landing between the
+        // append and the state update would drop the point just recorded.
+        mutex.withLock {
+            val zone = ZoneId.systemDefault()
+            val day = point.dayIn(zone)
 
-        store.append(point)
-        mutableTrack.value = existing + point
+            // A fix landing on a new day is the other trigger for the wipe, for a phone left running past midnight:
+            // re-reading prunes the file, and what comes back is an empty list to start the new day's line from.
+            val existing =
+                if (day != currentDay) {
+                    currentDay = day
+                    store.read(day, zone)
+                } else {
+                    mutableTrack.value
+                }
+
+            store.append(point)
+            mutableTrack.value = existing + point
+        }
     }
 
     @SuppressLint("MissingPermission") // Guarded by hasLocationPermission, and SecurityException is caught below.

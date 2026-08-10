@@ -483,7 +483,12 @@ fun MapView(
     LaunchedEffect(mapLayers) { layerRenderer.reconcile(map, mapLayers, mapViewModel::getInputStreamFromUri) }
     DisposableEffect(Unit) { onDispose { layerRenderer.removeAll(map) } }
 
-    fun MapView.toggleMyLocation() {
+    /**
+     * [follow] recentres the map on the marker and keeps it there. Right when the user asks for their position; wrong
+     * when the marker merely appears because the map opened — it would override the camera position the map was left
+     * at, and snap back on every fix as soon as anyone panned away to look at a camp.
+     */
+    fun MapView.toggleMyLocation(follow: Boolean = true) {
         if (context.gpsDisabled()) {
             Logger.d { "Telling user we need location turned on for MyLocationNewOverlay" }
             scope.launch { context.showToast(Res.string.location_disabled) }
@@ -495,7 +500,7 @@ fun MapView(
             myLocationOverlay =
                 MyLocationNewOverlay(this).apply {
                     enableMyLocation()
-                    enableFollowLocation()
+                    if (follow) enableFollowLocation()
                     getBitmapFromVectorDrawable(context, R.drawable.ic_map_location_dot)?.let {
                         setPersonIcon(it)
                         setPersonAnchor(0.5f, 0.5f)
@@ -531,7 +536,9 @@ fun MapView(
     // because the map opening is not the moment to interrogate someone.
     LaunchedEffect(map) {
         if (locationPermission.isGranted && !context.gpsDisabled() && myLocationOverlay == null) {
-            map.toggleMyLocation()
+            // Shown, not followed. Following here would throw away the camera position the map was left at and fight
+            // every pan afterwards; the toolbar button still turns it on for anyone who wants it.
+            map.toggleMyLocation(follow = false)
         }
     }
 
