@@ -508,7 +508,13 @@ class PacketRepositoryImpl(private val dbManager: DatabaseProvider, private val 
          * [MessageStatus.ERROR] is the mesh saying it could not deliver. [MessageStatus.ENROUTE] is the mesh saying
          * nothing at all — the packet left the phone and neither an ack nor a nak ever came back, which is what a radio
          * going out of range mid-send looks like from here.
+         *
+         * [MessageStatus.QUEUED] is the message never having reached the radio in the first place: `SendMessageWorker`
+         * leaves this status behind on every failure, including the ordinary one of the radio being disconnected. Its
+         * `Result.retry()` then backs off exponentially to hours, so a message queued while the T-Echo was off can sit
+         * untouched long after it came back. Nothing else sweeps this state — the manual resend button does not offer
+         * it either — so without it here a message can be quietly owed forever.
          */
-        private val UNDELIVERED_STATUSES = setOf(MessageStatus.ERROR, MessageStatus.ENROUTE)
+        private val UNDELIVERED_STATUSES = setOf(MessageStatus.ERROR, MessageStatus.ENROUTE, MessageStatus.QUEUED)
     }
 }
