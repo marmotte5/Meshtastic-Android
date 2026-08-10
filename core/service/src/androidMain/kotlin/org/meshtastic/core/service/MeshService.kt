@@ -148,7 +148,8 @@ class MeshService : Service() {
 
         // Start foreground FIRST. Android requires startForeground() within ~5s of onStartCommand and before any
         // potentially-blocking work. We never defer this — even when the selected-device address is not yet loaded.
-        if (!startForegroundSafely(notification, foregroundServiceType)) {
+        val grantedServiceType = startForegroundSafely(notification, foregroundServiceType)
+        if (grantedServiceType == null) {
             // We were reached via startForegroundService(), so ActivityManager has armed a ~5s watchdog that kills
             // the process with ForegroundServiceDidNotStartInTimeException unless this service either enters the
             // foreground or goes away. We could not enter the foreground, so we must go away — immediately, and
@@ -158,11 +159,11 @@ class MeshService : Service() {
             return START_NOT_STICKY
         }
 
-        // Recording only runs while the service actually holds the location type. Starting it regardless would get
-        // nothing back and leave an empty track behind with nothing to show why — and this is recomputed on every start
-        // command, so a service that came up in the background without the type picks recording up on the next app
-        // open, on the same path that upgrades the type itself.
-        if (ForegroundStartPolicy.holdsLocationAccess(foregroundServiceType)) {
+        // Conditioned on the type actually granted, not the one requested: a refused `location` is retried as
+        // connectedDevice alone, and recording against that would get nothing back and leave an empty track with
+        // nothing to show why. Recomputed on every start command, so a service that came up without the type picks
+        // recording up on the next app open, on the same path that upgrades the type itself.
+        if (ForegroundStartPolicy.holdsLocationAccess(grantedServiceType)) {
             dailyTrackRecorder.start()
         } else {
             dailyTrackRecorder.stop()

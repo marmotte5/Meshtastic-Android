@@ -274,6 +274,22 @@ class ForegroundStartPolicyTest {
     }
 
     @Test
+    fun `the fallback type never grants location access`() {
+        // The hole this closes: a refused `location` is retried as connectedDevice alone, so a caller that went on to
+        // check the type it *asked* for would start background location work it was just denied. Whatever the fallback
+        // is, the gate must refuse it.
+        RESTRICTED_LEVELS.forEach { sdk ->
+            assertFalse(
+                ForegroundStartPolicy.holdsLocationAccess(
+                    ForegroundStartPolicy.fallbackForegroundServiceType(sdk),
+                    sdkInt = sdk,
+                ),
+                "the fallback on API $sdk is treated as holding location",
+            )
+        }
+    }
+
+    @Test
     fun `what the policy claims is what the gate accepts`() {
         // The two functions must agree, or the recorder runs exactly when it cannot work.
         listOf(ANDROID_10, ANDROID_12, ANDROID_13, ANDROID_14, ANDROID_17).forEach { sdk ->

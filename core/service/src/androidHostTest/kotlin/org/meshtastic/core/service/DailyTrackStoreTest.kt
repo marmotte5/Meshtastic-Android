@@ -136,4 +136,16 @@ class DailyTrackStoreTest {
     fun `a negative longitude survives, since every point on this trip has one`() {
         assertEquals(TrackPoint(1L, 4.5, -52.1), parseTrackLine(formatTrackLine(TrackPoint(1L, 4.5, -52.1))))
     }
+
+    @Test
+    fun `re-reading the same day is stable and keeps the file intact`() {
+        // The recorder re-reads on every service start, and the app re-issues one on every open. A read that quietly
+        // consumed or reordered the day's points would show a different line each time the map was opened.
+        val walked = listOf(point(today, hour = 7), point(today, hour = 9), point(today, hour = 15))
+        walked.forEach(store::append)
+
+        assertEquals(walked, store.read(today, zone))
+        assertEquals(walked, store.read(today, zone))
+        assertEquals(walked, store.read(today, zone))
+    }
 }

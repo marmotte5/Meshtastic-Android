@@ -25,22 +25,26 @@ import co.touchlab.kermit.Logger
 import org.meshtastic.core.repository.SERVICE_NOTIFY_ID
 
 /**
- * Promotes [this] service to the foreground, returning whether it actually got there.
+ * Promotes [this] service to the foreground, returning the service type it actually got, or null if it never got there.
  *
- * The boolean is the whole point. Every caller of `startForegroundService()` leaves ActivityManager holding a
+ * Returning the *granted* type rather than a bare success flag matters because the two can differ: a refused `location`
+ * type is retried as `connectedDevice` alone, so a caller that went on to read the type it *asked* for would believe it
+ * holds location access it was just denied. Anything conditioned on that access must be conditioned on this result.
+ *
+ * Null is equally load-bearing. Every caller of `startForegroundService()` leaves ActivityManager holding a
  * pending-start watchdog against the service; letting a failure return quietly is what turns a recoverable
  * `ForegroundServiceStartNotAllowedException` into a fatal `ForegroundServiceDidNotStartInTimeException` five seconds
- * later. A false result obliges the caller to stop the service immediately.
+ * later. A null result obliges the caller to stop the service immediately.
  *
  * `IllegalStateException` is the supertype of the API 31+ `ForegroundServiceStartNotAllowedException` and of the API
  * 34+ invalid/missing-type exceptions, so catching it covers all of them without an API-gated class reference.
  */
-internal fun Service.startForegroundSafely(notification: Notification, foregroundServiceType: Int): Boolean = try {
+internal fun Service.startForegroundSafely(notification: Notification, foregroundServiceType: Int): Int? = try {
     ServiceCompat.startForeground(this, SERVICE_NOTIFY_ID, notification, foregroundServiceType)
-    true
+    foregroundServiceType
 } catch (ex: IllegalStateException) {
     Logger.e(ex) { "Foreground start not allowed by the OS" }
-    false
+    null
 } catch (ex: SecurityException) {
     retryWithoutRefusedType(ex, notification, foregroundServiceType)
 } catch (ex: IllegalArgumentException) {
@@ -50,7 +54,7 @@ internal fun Service.startForegroundSafely(notification: Notification, foregroun
     retryWithoutRefusedType(ex, notification, foregroundServiceType)
 } catch (ex: Exception) {
     Logger.e(ex) { "Error starting foreground service" }
-    false
+    null
 }
 
 /**
@@ -63,20 +67,20 @@ private fun Service.retryWithoutRefusedType(
     ex: RuntimeException,
     notification: Notification,
     requestedType: Int,
-): Boolean {
+): Int? {
     val fallbackType = ForegroundStartPolicy.fallbackForegroundServiceType()
     if (requestedType == fallbackType) {
         Logger.e(ex) { "Foreground start refused with no additive type to drop" }
-        return false
+        return null
     }
     Logger.w(ex) { "Foreground start refused with type $requestedType, retrying as connectedDevice" }
     return retryForegroundAsConnectedDevice(notification, fallbackType)
 }
 
-private fun Service.retryForegroundAsConnectedDevice(notification: Notification, fallbackType: Int): Boolean = try {
+private fun Service.retryForegroundAsConnectedDevice(notification: Notification, fallbackType: Int): Int? = try {
     ServiceCompat.startForeground(this, SERVICE_NOTIFY_ID, notification, fallbackType)
-    true
+    fallbackType
 } catch (retryEx: Exception) {
     Logger.e(retryEx) { "Failed to start foreground service even after retry" }
-    false
+    null
 }

@@ -309,3 +309,25 @@ effect owning the whole band keeps the order decided in one place.
 
 Not upstreamable as it stands — the interval and the daily wipe are this trip's shape, not a general feature. The
 `holdsLocationAccess` gate is, and would suit anything upstream that wants to do background location work honestly.
+
+### Audit: three defects in the two changes above
+
+All three were in code written in the previous two commits, found by re-reading it rather than by hitting them.
+
+**The location gate was reading the wrong value.** `holdsLocationAccess` exists so background recording never runs
+without the right to read the GPS — and it was being called with the type the service *requested*, not the type it was
+*granted*. `startForegroundSafely` silently retries as `connectedDevice` alone when Android refuses `location`, so in
+exactly the case the gate was written for, recording started anyway. It now returns the granted type instead of a bare
+boolean, and the caller conditions on that. The gate, its comment, and its test were all correct; only the wiring was
+wrong, which is the kind of mistake a test of the gate alone cannot catch.
+
+**Yesterday's track was shown in the morning.** The wipe is triggered by a fix landing on a new day, but `start()`
+returned early when the loop was already running, so it never re-read the file. Opening the app at 07:00 and tapping the
+track button showed the previous day's walk as today's — for two and a half minutes, longer under canopy. The reload now
+happens on every start (which the app re-issues on every open), serialised against the recording loop with a mutex so a
+reload cannot drop a point that was just appended.
+
+**Showing the position by default hijacked the camera.** The toolbar button calls `enableFollowLocation()`, which is
+right when someone asks for their position and wrong when the marker merely appears because the map opened: it
+overrode the saved camera position and snapped back on every fix as soon as anyone panned away to look at a camp.
+Following is now a parameter — set by the button, not by the automatic display.
