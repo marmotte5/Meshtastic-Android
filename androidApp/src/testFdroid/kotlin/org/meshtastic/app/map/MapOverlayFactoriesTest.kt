@@ -20,12 +20,15 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import org.junit.runner.RunWith
 import org.meshtastic.core.model.Position
+import org.meshtastic.core.service.TrackPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Polyline
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -112,6 +115,30 @@ class MapOverlayFactoriesTest {
             )
 
         assertTrue(createNodeTrackOverlays(map, track).isEmpty())
+    }
+
+    @Test
+    fun `today's track draws as a single line through every recorded point`() {
+        val points =
+            listOf(
+                TrackPoint(timeMillis = 1, latitude = 4.5442561, longitude = -52.1527539),
+                TrackPoint(timeMillis = 2, latitude = 4.5450000, longitude = -52.1530000),
+                TrackPoint(timeMillis = 3, latitude = 4.5460000, longitude = -52.1540000),
+            )
+
+        // No MapView passed, and none needed: a polyline takes no Context. Worth an assertion, given that the marker
+        // in the node-track overlays is what once crashed the map when handed a null one.
+        val overlay = assertNotNull(createDailyTrackOverlay(points)) as Polyline
+
+        assertEquals(points.size, overlay.actualPoints.size)
+        assertEquals(points.first().latitude, overlay.actualPoints.first().latitude, 1e-9)
+        assertEquals(points.last().longitude, overlay.actualPoints.last().longitude, 1e-9)
+    }
+
+    @Test
+    fun `today's track draws nothing before there are two points`() {
+        assertNull(createDailyTrackOverlay(emptyList()))
+        assertNull(createDailyTrackOverlay(listOf(TrackPoint(1, 4.54, -52.15))))
     }
 
     @Test

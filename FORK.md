@@ -31,6 +31,8 @@ fine for personal use. They must be changed before any distribution beyond that.
 | 14 | Automatic retry of undelivered messages | A failed direct message to a favourite is resent when that node is heard from again. | Possibly — see below; the mechanism is general, the favourites-only scope is a fork choice. |
 | 15 | Return to camp | A map button gives bearing and distance back to the nearest base camp, measured from the phone's own GPS. | Partly — the compass/`Node` decoupling is upstreamable on its own; the hard-coded camps are not. |
 | 16 | Landmark distances measured from the phone (fdroid) | The distance and bearing in each landmark marker's title now come from the phone's GPS rather than our node's last reported position. | **Yes** — the phone's fix is fresher and more accurate; nothing here is trip-specific. |
+| 17 | Own position shown by default | The my-location marker is on from the moment the map opens, with the keep-screen-on flag decoupled from it. | Possibly — the default is opinionated; decoupling the screen flag is a fix in its own right. |
+| 18 | Today's track | A toolbar button draws where the phone has been today, recorded every 2 min 30 by the service and wiped at the day's turn. | Partly — the `holdsLocationAccess` gate is general; the interval and daily wipe are this trip's shape. |
 
 ### 6. IGN Géoportail tile sources, and why the map is moving to osmdroid
 
@@ -261,3 +263,49 @@ marker.
 Fixed by building the markers once and rewriting their titles in place (`updateLandmarkMarkerTitles`). Worth recording
 because the audit found it and the previous change created it: measuring from a better source also meant measuring from
 a much faster one, and nothing in the change itself made that visible.
+
+### 17. Own position shown by default
+
+The my-location overlay — the marker that turns into a direction arrow once you are moving, and recentres the map — is
+upstream's and was already wired to the toolbar button. It is now on from the moment the map opens rather than waiting
+to be switched on. Knowing where you are is why this screen exists on this trip, and making it something to remember is
+how it ends up off.
+
+Silent when it cannot work: no location permission, or location switched off, means no marker and no prompt. The map
+opening is not the moment to interrogate someone.
+
+`FLAG_KEEP_SCREEN_ON` had to be decoupled from it. That flag was tied to the overlay merely existing, so enabling the
+overlay by default would have held the screen awake for as long as the map was open — days of it, on a trip whose
+limiting resource is battery. It now follows the button being pressed, not the marker being present.
+
+### 18. Today's track
+
+A `History` button on the map toolbar draws where the phone has been today. Recorded every 2 min 30 from the phone's own
+GPS, wiped when the day turns over, and redrawn as each new fix lands so the line grows while it is on screen.
+
+- **Recorded by the service, not the map screen.** The point is to have the day's walk whether or not anyone was looking
+  at a screen. That placement is also what makes it legal without `ACCESS_BACKGROUND_LOCATION`: a foreground service
+  holding `FOREGROUND_SERVICE_TYPE_LOCATION` counts as in-use. `MeshService` already declares that type, so no new
+  permission and no extra prompt.
+- **Gated on actually holding the type**, via `ForegroundStartPolicy.holdsLocationAccess`. From Android 14 a service
+  started in the background cannot claim `location`, so a reboot brings the service up without it; recording that ran
+  regardless would get nothing back and leave an empty track with no sign of why. `onStartCommand` recomputes the type
+  on every start, and `MainActivity.onStart()` re-issues the start on each app open — so opening the app once after a
+  reboot picks recording back up, on the same path that upgrades the type itself.
+- **A single fix per cycle, not a registered update stream.** Under canopy a fix can take the best part of a minute to
+  acquire, and the difference between the two approaches is a GPS on roughly a fifth of the time and one effectively
+  never off.
+- **A plain file, not a Room entity.** A day holds a few hundred points thrown away that evening; a table would mean
+  bumping a schema version shared with upstream for data with a lifetime of hours. The file exists only so a day's walk
+  survives Android killing and restarting the service, which it will.
+- **The wipe happens on read**, keyed on the day of the fix that triggered it. No alarm to schedule, no exact-alarm
+  permission to request, and nothing to miss if the phone was off at midnight.
+- **Off until asked for.** The line covers the whole day's walking and would otherwise be the first thing on the map
+  every time it opens, over the ground you are standing on.
+
+The daily track shares the node tracks' overlay effect rather than getting its own. Two effects both inserting relative
+to the offline archive is exactly the arrangement that buried the node tracks underneath it (see the audit above); one
+effect owning the whole band keeps the order decided in one place.
+
+Not upstreamable as it stands — the interval and the daily wipe are this trip's shape, not a general feature. The
+`holdsLocationAccess` gate is, and would suit anything upstream that wants to do background location work honestly.

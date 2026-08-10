@@ -49,6 +49,8 @@ import org.meshtastic.core.repository.NotificationPrefs
 import org.meshtastic.core.repository.PacketRepository
 import org.meshtastic.core.repository.RadioConfigRepository
 import org.meshtastic.core.repository.RadioController
+import org.meshtastic.core.service.DailyTrackRecorder
+import org.meshtastic.core.service.TrackPoint
 import org.meshtastic.core.ui.util.toPosition
 import org.meshtastic.core.ui.viewmodel.stateInWhileSubscribed
 import org.meshtastic.feature.map.BaseMapViewModel
@@ -73,6 +75,7 @@ class MapViewModel(
     private val mapTileProviderPrefs: MapTileProviderPrefs,
     private val meshLogRepository: MeshLogRepository,
     phoneLocationProvider: PhoneLocationProvider,
+    dailyTrackRecorder: DailyTrackRecorder,
     savedStateHandle: SavedStateHandle,
 ) : BaseMapViewModel(
     mapPrefs,
@@ -125,6 +128,14 @@ class MapViewModel(
      */
     val phonePosition: StateFlow<PhoneLocation?> =
         phoneLocationProvider.locationUpdates().map { it.location }.stateInWhileSubscribed(initialValue = null)
+
+    /**
+     * Today's own track, recorded by the service from the phone's GPS and wiped when the day turns over.
+     *
+     * Handed straight through from the recorder rather than re-derived: it already updates as each fix lands, so a
+     * screen collecting this redraws the line on its own without polling anything.
+     */
+    val dailyTrack: StateFlow<List<TrackPoint>> = dailyTrackRecorder.todaysTrack
 
     // ── Position tracks ──────────────────────────────────────────────────────────────────────
 

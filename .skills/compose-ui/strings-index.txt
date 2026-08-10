@@ -948,12 +948,14 @@ map_cache_manager
 map_cache_size
 map_cache_tiles
 map_clear_tiles
+map_daily_track
 map_download_complete
 map_download_errors
 map_download_region
 map_filter
 map_label_camp
 map_label_coverage
+map_label_daily_track
 map_label_filter
 map_label_find
 map_label_layers
@@ -964,6 +966,7 @@ map_label_style
 map_layer_formats
 map_node_popup_details
 map_offline_import
+map_offline_import_failed
 map_offline_imported
 map_offline_manager
 map_offline_remove

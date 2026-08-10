@@ -112,4 +112,19 @@ object ForegroundStartPolicy {
      */
     fun fallbackForegroundServiceType(sdkInt: Int = Build.VERSION.SDK_INT): Int =
         if (sdkInt < SDK_SERVICE_TYPES) 0 else ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+
+    /**
+     * Whether a service running with [foregroundServiceType] may read location while the app is not on screen.
+     *
+     * Asked before starting any background location work, because claiming the type and holding it are different
+     * things: [foregroundServiceType] drops `location` when the platform would refuse it, and
+     * [fallbackForegroundServiceType] drops it again if the start is rejected anyway. Work started regardless would
+     * simply get nothing back, silently.
+     *
+     * Before Android 10 there were no service types and no background-location restriction, so the answer is yes.
+     */
+    fun holdsLocationAccess(foregroundServiceType: Int, sdkInt: Int = Build.VERSION.SDK_INT): Boolean = when {
+        sdkInt < SDK_SERVICE_TYPES -> true
+        else -> foregroundServiceType and ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION != 0
+    }
 }

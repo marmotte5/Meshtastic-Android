@@ -65,6 +65,8 @@ class MeshService : Service() {
 
     private val conversationShortcutPublisher: ConversationShortcutPublisher by inject()
 
+    private val dailyTrackRecorder: DailyTrackRecorder by inject()
+
     private var isServiceInitialized = false
 
     /**
@@ -154,6 +156,16 @@ class MeshService : Service() {
             Logger.w { "MeshService: could not enter foreground; stopping to release the pending-start watchdog" }
             stopServiceCleanly()
             return START_NOT_STICKY
+        }
+
+        // Recording only runs while the service actually holds the location type. Starting it regardless would get
+        // nothing back and leave an empty track behind with nothing to show why — and this is recomputed on every start
+        // command, so a service that came up in the background without the type picks recording up on the next app
+        // open, on the same path that upgrades the type itself.
+        if (ForegroundStartPolicy.holdsLocationAccess(foregroundServiceType)) {
+            dailyTrackRecorder.start()
+        } else {
+            dailyTrackRecorder.stop()
         }
 
         val address = radioInterfaceService.getDeviceAddress()
@@ -251,6 +263,7 @@ class MeshService : Service() {
 
     override fun onDestroy() {
         Logger.i { "Destroying mesh service" }
+        dailyTrackRecorder.stop()
         conversationShortcutPublisher.stopObserving()
         addressWaitJob?.cancel()
         addressWaitJob = null
