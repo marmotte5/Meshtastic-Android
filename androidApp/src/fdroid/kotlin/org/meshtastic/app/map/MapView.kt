@@ -378,6 +378,29 @@ fun MapView(
         updateLandmarkMarkerTitles(landmarkMarkers, ourLatitude, ourLongitude)
     }
 
+    // The arrow showing which way the phone is pointing, fed from the magnetometer rather than the GNSS course over
+    // ground — see MapViewModel.heading. Built once and mutated in place: it is updated on every degree of turn, and
+    // rebuilding an overlay at that rate is what made the landmark markers churn once already.
+    val heading by mapViewModel.heading.collectAsStateWithLifecycle()
+    val headingArrow =
+        remember(map) { getBitmapFromVectorDrawable(context, R.drawable.ic_map_navigation)?.let(::HeadingArrowOverlay) }
+    DisposableEffect(map, headingArrow) {
+        headingArrow?.let { map.overlays.add(it) }
+        onDispose {
+            headingArrow?.let {
+                map.overlays.remove(it)
+                it.onDetach(map)
+            }
+        }
+    }
+    LaunchedEffect(headingArrow, phonePosition, heading) {
+        headingArrow?.apply {
+            position = phonePosition?.let { GeoPoint(it.latitude, it.longitude) }
+            this.heading = heading
+        }
+        map.invalidate()
+    }
+
     // Which camp "return to camp" heads for. Recomputed as the fix lands and then improves, so the button works whether
     // the phone already had a position when the map opened or only acquires one a minute later under canopy.
     val nearestCamp = remember(ourLatitude, ourLongitude) { nearestBaseCamp(ourLatitude, ourLongitude) }
@@ -509,10 +532,13 @@ fun MapView(
                         setPersonIcon(it)
                         setPersonAnchor(0.5f, 0.5f)
                     }
-                    getBitmapFromVectorDrawable(context, R.drawable.ic_map_navigation)?.let {
-                        setDirectionIcon(it)
-                        setDirectionAnchor(0.5f, 0.5f)
-                    }
+                    // Deliberately no setDirectionIcon: osmdroid drives that from Location.getBearing(), a course over
+                    // ground
+                    // GNSS derives from travel, so it is absent standing still and noise-driven at walking pace. The
+                    // arrow is
+                    // drawn by HeadingArrowOverlay from the magnetometer instead; leaving this on would put two arrows
+                    // on the
+                    // same spot, disagreeing.
                 }
             overlays.add(myLocationOverlay)
         } else {

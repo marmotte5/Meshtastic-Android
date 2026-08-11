@@ -17,6 +17,7 @@
 package org.meshtastic.app.map
 
 import android.app.Application
+import android.graphics.Bitmap
 import androidx.test.core.app.ApplicationProvider
 import org.junit.runner.RunWith
 import org.meshtastic.core.model.Position
@@ -139,6 +140,38 @@ class MapOverlayFactoriesTest {
     fun `today's track draws nothing before there are two points`() {
         assertNull(createDailyTrackOverlay(emptyList()))
         assertNull(createDailyTrackOverlay(listOf(TrackPoint(1, 4.54, -52.15))))
+    }
+
+    @Test
+    fun `the heading arrow uses osmdroid's own rotation convention`() {
+        // osmdroid's built-in direction arrow does `canvas.rotate(+bearing)` on a bitmap that points north at rest, so
+        // a compass heading maps straight through. Marker takes the opposite sign internally, which is exactly the
+        // trap this pins: a wrong sign here does not look broken, it looks like a confident arrow pointing the wrong
+        // way — 90° out reads as perfectly plausible.
+        assertEquals(0f, canvasRotationFor(0f))
+        assertEquals(90f, canvasRotationFor(90f))
+        assertEquals(270f, canvasRotationFor(270f))
+    }
+
+    @Test
+    fun `a heading past a full turn wraps rather than accumulating`() {
+        assertEquals(10f, canvasRotationFor(370f))
+        assertEquals(0f, canvasRotationFor(360f))
+        // Declination correction can push a heading negative before it is normalised.
+        assertEquals(350f, canvasRotationFor(-10f))
+    }
+
+    @Test
+    fun `the arrow draws nothing until it has both a position and a heading`() {
+        val arrow = HeadingArrowOverlay(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888))
+
+        // Nothing is a better answer than an arrow pointing at a guess: a heading with no position has nowhere to sit,
+        // and a position with no heading would have to pick a direction.
+        assertNull(arrow.position)
+        assertNull(arrow.heading)
+
+        arrow.heading = 42f
+        assertNull(arrow.position)
     }
 
     @Test

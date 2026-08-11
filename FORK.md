@@ -34,6 +34,7 @@ fine for personal use. They must be changed before any distribution beyond that.
 | 17 | Own position shown by default | The my-location marker is on from the moment the map opens, with the keep-screen-on flag decoupled from it. | Possibly — the default is opinionated; decoupling the screen flag is a fix in its own right. |
 | 18 | Today's track | A toolbar button draws where the phone has been today, recorded every 2 min 30 by the service and wiped at the day's turn. | Partly — the `holdsLocationAccess` gate is general; the interval and daily wipe are this trip's shape. |
 | 19 | Offline archive coverage | The map-style dialog reports the imported archive's zoom range and which landmarks actually have a tile. | Possibly — reading real coverage rather than declared `bounds` is general; checking it against this trip's landmarks is not. |
+| 20 | Heading arrow from the magnetometer | The map's direction arrow is drawn from the phone's compass rather than the GNSS course over ground, so it works standing still. | **Yes** — osmdroid's own arrow has this weakness for everyone; nothing here is trip-specific. |
 
 ### 6. IGN Géoportail tile sources, and why the map is moving to osmdroid
 
@@ -417,3 +418,30 @@ which GNSS derives from travel over ground. Standing still there is either no be
 noise, pointing anywhere. Deliberately not fixed: the app already has a magnetometer compass that works at a standstill
 (the camp and favourite shortcuts), and rebuilding the cone on the magnetometer days before departure would risk a
 working navigation tool to improve a decorative one.
+
+### 20. A heading arrow driven by the magnetometer
+
+osmdroid's own direction arrow is fed from `Location.getBearing()` — a course over ground that GNSS derives from
+travel. Standing still there is no bearing and no arrow; at walking pace under canopy there is one computed from noise,
+pointing anywhere. A five-minute test in a flat produced exactly that: an arrow that came and went and pointed wrong
+whenever it appeared.
+
+`setDirectionIcon` is therefore left unset, and `HeadingArrowOverlay` draws the arrow instead, from the magnetometer —
+through `TYPE_ROTATION_VECTOR`, the phone's own fusion of accelerometer, gyroscope and magnetometer, which the app's
+compasses already use. It works at a standstill.
+
+- **Corrected to true north.** `MapViewModel.heading` applies `MagneticFieldProvider.getDeclination`, the same
+  correction the compass sheet uses. In French Guiana declination is around 16° west; an arrow on the raw magnetic
+  heading would look entirely convincing and be a quarter of a kilometre out over a kilometre walked.
+- **The rotation convention is copied, not derived.** osmdroid's own arrow does `canvas.rotate(+bearing)` on a bitmap
+  that points north at rest, so a compass heading maps straight through — while `Marker` rotates by `-bearing`
+  internally, so an arrow built on `Marker.setRotation` would need the heading negated. Reading that out of the AAR
+  bytecode was the only way to be sure, because a wrong sign here does not look broken: it looks like a confident arrow
+  pointing the wrong way.
+- **Quantised to whole degrees.** The sensor reports at roughly 16 Hz and every distinct value redraws the map. A
+  heading is not worth more precision than a degree, and certainly not sixteen redraws a second — the same mistake the
+  landmark markers already made once.
+- **Nothing is drawn without both a position and a heading.** An arrow pointing at a guess is worse than no arrow.
+
+Still unverified on hardware: whether the arrow points where the phone points. The sign convention is pinned by test
+against osmdroid's, but only a device can confirm the whole chain.
