@@ -71,6 +71,29 @@ internal fun parseTrackLine(line: String): TrackPoint? {
 private const val TRACK_LINE_FIELDS = 3
 
 /**
+ * Whether a fix is precise enough to draw a line through.
+ *
+ * A track is read as a record of where someone went, so a wrong point is worse than a missing one: a gap only makes the
+ * line coarser, while a bad fix makes it claim a place they never were. Indoors and under canopy the receiver keeps
+ * answering — the signal bounces and the fix lands a hundred metres away — and it reports that uncertainty honestly in
+ * [android.location.Location.getAccuracy], so it can simply be believed.
+ *
+ * A fix with no accuracy estimate at all is kept: refusing it would throw away every fix from a provider that does not
+ * supply one, and unknown is not the same as bad.
+ */
+internal fun isUsableFix(hasAccuracy: Boolean, accuracyMeters: Float): Boolean =
+    !hasAccuracy || accuracyMeters <= MAX_FIX_ACCURACY_METERS
+
+/**
+ * Worst horizontal accuracy still worth recording, in metres.
+ *
+ * Chosen against the interval rather than in the abstract: at 2 min 30 apart, points are 100 to 200 m apart at walking
+ * pace under canopy, so a fix uncertain by more than about a third of that stops describing a path and starts
+ * describing a cloud.
+ */
+private const val MAX_FIX_ACCURACY_METERS = 50f
+
+/**
  * Today's track on disk, one `epochMillis,latitude,longitude` line per fix.
  *
  * A plain file rather than a table: a day holds a few hundred points that are thrown away that evening, and a Room
@@ -185,6 +208,10 @@ class DailyTrackRecorder(private val context: Context, private val dispatchers: 
 
     private suspend fun recordOne() {
         val location = withTimeoutOrNull(FIX_TIMEOUT_MILLIS) { awaitSingleFix() } ?: return
+        if (!isUsableFix(location.hasAccuracy(), location.accuracy)) {
+            Logger.withTag(TAG).d { "Skipped a fix accurate to only ${location.accuracy} m" }
+            return
+        }
         val point = TrackPoint(location.time, location.latitude, location.longitude)
 
         // Held against the reload above, which runs on its own coroutine: without it, a reload landing between the

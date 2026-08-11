@@ -395,3 +395,25 @@ Also checked and found sound this round: the alarm-stream notification. The `Ale
 `setBypassDnd(true)` and the alarm-stream audio attributes upstream — this fork only routes favourites' messages to it
 — so the Android rule that a notification channel's settings are fixed at creation does not bite here. An upgrade
 keeps the configuration the feature depends on.
+
+### Field report: an indoor test, and what it actually showed
+
+A five-minute test on a Paris flat produced a track scattered over roughly a hundred metres. Three things came out of
+it, only one of which was a defect.
+
+**The scatter is the receiver, not the app.** Indoors in a dense city is the worst case for GNSS: the signal reaches
+the phone after bouncing off buildings, and the fix lands wherever the reflection says. The receiver reports that
+uncertainty honestly in `Location.getAccuracy()`, so it can simply be believed — fixes worse than 50 m are now dropped
+rather than drawn. A gap only makes the line coarser; a bad point makes it claim a place nobody went.
+
+**The track was recording once per app launch, not once per interval.** The logcat shows `MeshService` stopping five
+seconds after start — "no device selected after address flow settled" — and `onDestroy` stops the recorder with it. On
+a phone with no radio selected, each app open therefore captures at most one fix and then stops. This is a consequence
+of hosting the recorder in the mesh service, which is what makes the background location legal; it is fine once a radio
+is paired, and worth knowing when testing before one is.
+
+**The direction cone needs movement.** `MyLocationNewOverlay` draws its direction icon from `Location.hasBearing()`,
+which GNSS derives from travel over ground. Standing still there is either no bearing — no cone — or one computed from
+noise, pointing anywhere. Deliberately not fixed: the app already has a magnetometer compass that works at a standstill
+(the camp and favourite shortcuts), and rebuilding the cone on the magnetometer days before departure would risk a
+working navigation tool to improve a decorative one.
