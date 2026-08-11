@@ -24,6 +24,7 @@ import java.time.ZoneId
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -135,6 +136,28 @@ class DailyTrackStoreTest {
     @Test
     fun `a negative longitude survives, since every point on this trip has one`() {
         assertEquals(TrackPoint(1L, 4.5, -52.1), parseTrackLine(formatTrackLine(TrackPoint(1L, 4.5, -52.1))))
+    }
+
+    @Test
+    fun `a fix too vague to place someone is not recorded`() {
+        // What a phone indoors, or under closed canopy, keeps answering: a confident-looking position that the receiver
+        // itself admits could be a hundred metres out. Drawn as a track it does not read as uncertainty, it reads as
+        // someone having been somewhere they never went.
+        assertFalse(isUsableFix(hasAccuracy = true, accuracyMeters = 120f))
+        assertFalse(isUsableFix(hasAccuracy = true, accuracyMeters = 51f))
+    }
+
+    @Test
+    fun `an ordinary fix under canopy is kept`() {
+        assertTrue(isUsableFix(hasAccuracy = true, accuracyMeters = 8f))
+        assertTrue(isUsableFix(hasAccuracy = true, accuracyMeters = 50f))
+    }
+
+    @Test
+    fun `a fix that reports no accuracy at all is kept`() {
+        // Unknown is not the same as bad: refusing these would silently discard every fix from a provider that does
+        // not supply an estimate, which is worse than accepting the occasional poor one.
+        assertTrue(isUsableFix(hasAccuracy = false, accuracyMeters = 0f))
     }
 
     @Test
