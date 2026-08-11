@@ -54,11 +54,14 @@ import org.meshtastic.core.service.TrackPoint
 import org.meshtastic.core.ui.util.toPosition
 import org.meshtastic.core.ui.viewmodel.stateInWhileSubscribed
 import org.meshtastic.feature.map.BaseMapViewModel
+import org.meshtastic.feature.node.compass.CompassHeadingProvider
+import org.meshtastic.feature.node.compass.MagneticFieldProvider
 import org.meshtastic.feature.node.compass.PhoneLocation
 import org.meshtastic.feature.node.compass.PhoneLocationProvider
 import org.meshtastic.proto.PortNum
 import java.io.File
 import java.io.InputStream
+import kotlin.math.roundToInt
 
 @Suppress("LongParameterList")
 @KoinViewModel
@@ -75,6 +78,8 @@ class MapViewModel(
     private val mapTileProviderPrefs: MapTileProviderPrefs,
     private val meshLogRepository: MeshLogRepository,
     phoneLocationProvider: PhoneLocationProvider,
+    compassHeadingProvider: CompassHeadingProvider,
+    private val magneticFieldProvider: MagneticFieldProvider,
     dailyTrackRecorder: DailyTrackRecorder,
     savedStateHandle: SavedStateHandle,
 ) : BaseMapViewModel(
@@ -128,6 +133,32 @@ class MapViewModel(
      */
     val phonePosition: StateFlow<PhoneLocation?> =
         phoneLocationProvider.locationUpdates().map { it.location }.stateInWhileSubscribed(initialValue = null)
+
+    /**
+     * Which way the phone is pointing, in degrees clockwise from **true** north, or null when there is no usable
+     * reading.
+     *
+     * From the magnetometer rather than the GNSS course over ground, which is what osmdroid's own direction arrow uses
+     * and which does not exist at a standstill. Corrected for magnetic declination through the same provider the app's
+     * compasses use: in French Guiana that correction is around 16° west, so skipping it would leave an arrow that
+     * looks entirely convincing and is a quarter of a kilometre out over a kilometre walked.
+     *
+     * Quantised to whole degrees before deduplication. The sensor reports at roughly 16 Hz, and every distinct value
+     * redraws the map; a heading is not worth more precision than a degree and certainly not worth sixteen redraws a
+     * second.
+     */
+    val heading: StateFlow<Float?> =
+        combine(compassHeadingProvider.headingUpdates(), phonePosition) { headingState, position ->
+            val magnetic = headingState.heading?.takeIf { headingState.hasSensor } ?: return@combine null
+            val declination =
+                position?.let {
+                    magneticFieldProvider.getDeclination(it.latitude, it.longitude, it.altitude, it.timeMillis)
+                } ?: 0f
+            ((magnetic + declination) % FULL_TURN_DEGREES + FULL_TURN_DEGREES) % FULL_TURN_DEGREES
+        }
+            .map { it?.roundToInt()?.toFloat() }
+            .distinctUntilChanged()
+            .stateInWhileSubscribed(initialValue = null)
 
     /**
      * Today's own track, recorded by the service from the phone's GPS and wiped when the day turns over.
@@ -250,6 +281,9 @@ class MapViewModel(
     private fun offlineFileFor(storedPath: String): File = File(storedPath)
 
     private companion object {
+        /** One full turn in degrees, for wrapping the corrected heading back into 0..360. */
+        const val FULL_TURN_DEGREES = 360f
+
         const val OFFLINE_MAP_DIR = "offline_map"
         const val OFFLINE_MAP_FILE = "offline.mbtiles"
 
