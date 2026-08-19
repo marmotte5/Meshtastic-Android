@@ -114,6 +114,28 @@ object ForegroundStartPolicy {
         if (sdkInt < SDK_SERVICE_TYPES) 0 else ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
 
     /**
+     * The type to re-declare on a start command reaching a service that is already in the foreground.
+     *
+     * The while-in-use restriction is applied at *start* time, so [foregroundServiceType] drops `location` from every
+     * start command that arrives while the app is not on screen — a boot, a device-address change, a package
+     * replacement. Handing that narrower mask to `startForeground()` does not merely fail to add the type: it takes it
+     * away from a service that was legally holding it, which silently ends background location work until the user next
+     * opens the app. A phone rebooted in the field would record no track at all that morning.
+     *
+     * Retained only while the permission behind it is still granted. A type whose permission the user has since revoked
+     * is not one this app may go on claiming, however it came to hold it.
+     *
+     * @param requestedType what [foregroundServiceType] would ask for from scratch right now.
+     * @param heldType the type this service was last granted, or null if it has not reached the foreground yet.
+     */
+    fun retainedForegroundServiceType(requestedType: Int, heldType: Int?, hasLocationPermission: Boolean): Int =
+        if (heldType == null || !hasLocationPermission) {
+            requestedType
+        } else {
+            requestedType or (heldType and ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        }
+
+    /**
      * Whether a service running with [foregroundServiceType] may read location while the app is not on screen.
      *
      * Asked before starting any background location work, because claiming the type and holding it are different

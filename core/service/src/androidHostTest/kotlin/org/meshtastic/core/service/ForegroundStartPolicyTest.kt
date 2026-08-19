@@ -290,6 +290,78 @@ class ForegroundStartPolicyTest {
     }
 
     @Test
+    fun `a background start command cannot take location away from a service already holding it`() {
+        // The field failure this closes: the phone is rebooted mid-trip, BootCompleteReceiver starts the service while
+        // nothing is on screen, and the recomputed type is connectedDevice alone. Passing that to startForeground()
+        // does not merely decline to add `location` — it strips it from a service that legally held it, and the day's
+        // track silently stops until someone opens the app.
+        val held =
+            ForegroundStartPolicy.foregroundServiceType(
+                hasLocationPermission = true,
+                appInForeground = true,
+                sdkInt = ANDROID_14,
+            )
+        val requestedFromBackground =
+            ForegroundStartPolicy.foregroundServiceType(
+                hasLocationPermission = true,
+                appInForeground = false,
+                sdkInt = ANDROID_14,
+            )
+        assertFalse(ForegroundStartPolicy.holdsLocationAccess(requestedFromBackground, sdkInt = ANDROID_14))
+
+        val retained =
+            ForegroundStartPolicy.retainedForegroundServiceType(
+                requestedType = requestedFromBackground,
+                heldType = held,
+                hasLocationPermission = true,
+            )
+
+        assertTrue(ForegroundStartPolicy.holdsLocationAccess(retained, sdkInt = ANDROID_14))
+    }
+
+    @Test
+    fun `a revoked location permission is not retained`() {
+        // Holding a type is not a licence to go on claiming it after the user takes the permission away.
+        val held = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+
+        val retained =
+            ForegroundStartPolicy.retainedForegroundServiceType(
+                requestedType = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+                heldType = held,
+                hasLocationPermission = false,
+            )
+
+        assertFalse(ForegroundStartPolicy.holdsLocationAccess(retained, sdkInt = ANDROID_14))
+    }
+
+    @Test
+    fun `a service that has never reached the foreground asks for exactly what the policy allows`() {
+        val requested = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+
+        assertEquals(
+            requested,
+            ForegroundStartPolicy.retainedForegroundServiceType(
+                requestedType = requested,
+                heldType = null,
+                hasLocationPermission = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `retention never invents a type that was not already held`() {
+        // connectedDevice is additive-safe, but `location` must only ever come from a start that was granted it.
+        val retained =
+            ForegroundStartPolicy.retainedForegroundServiceType(
+                requestedType = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+                heldType = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+                hasLocationPermission = true,
+            )
+
+        assertFalse(ForegroundStartPolicy.holdsLocationAccess(retained, sdkInt = ANDROID_14))
+    }
+
+    @Test
     fun `what the policy claims is what the gate accepts`() {
         // The two functions must agree, or the recorder runs exactly when it cannot work.
         listOf(ANDROID_10, ANDROID_12, ANDROID_13, ANDROID_14, ANDROID_17).forEach { sdk ->

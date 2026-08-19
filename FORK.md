@@ -35,6 +35,11 @@ fine for personal use. They must be changed before any distribution beyond that.
 | 18 | Today's track | A toolbar button draws where the phone has been today, recorded every 2 min 30 by the service and wiped at the day's turn. | Partly — the `holdsLocationAccess` gate is general; the interval and daily wipe are this trip's shape. |
 | 19 | Offline archive coverage | The map-style dialog reports the imported archive's zoom range and which landmarks actually have a tile. | Possibly — reading real coverage rather than declared `bounds` is general; checking it against this trip's landmarks is not. |
 | 20 | Heading arrow from the magnetometer | The map's direction arrow is drawn from the phone's compass rather than the GNSS course over ground, so it works standing still. | **Yes** — osmdroid's own arrow has this weakness for everyone; nothing here is trip-specific. |
+| 21 | Durable diagnostic journal | A small rotating file records connection transitions, wake-lock lifetime, service types and GPS outcomes, and is prepended to the log export. | **Yes** — the exported logcat is scoped to the live process and cannot describe a restart, for anyone. |
+| 22 | Wake lock renewed rather than left to expire | The mesh service's partial wake lock is re-armed every 10 minutes instead of lapsing 30 minutes after the last app open. | **Yes** — upstream bug; the lock is acquired with a timeout and never renewed. |
+| 23 | Foreground service type never narrowed | A start command arriving while the app is backgrounded no longer strips `location` from a service already holding it. | **Yes** — upstream bug; a reboot silently ends background location work until the app is reopened. |
+| 24 | Own node's mesh track no longer drawn | The map draws today's phone track for yourself and mesh tracks only for favourites. | Partly — the duplication is specific to this fork having added a phone track; the rolling-window fix is general. |
+| 25 | Position fused from both receivers | Where the user is comes from the phone's GPS and the node's, combined by inverse-variance weighting with staleness discounting. | **Yes** for the combiner and the accuracy estimator; the map wiring is this fork's. |
 
 ### 6. IGN Géoportail tile sources, and why the map is moving to osmdroid
 
@@ -445,3 +450,122 @@ compasses already use. It works at a standstill.
 
 Still unverified on hardware: whether the arrow points where the phone points. The sign convention is pinned by test
 against osmdroid's, but only a device can confirm the whole chain.
+
+### Field report from French Guiana: what an empty logcat proved
+
+Three reports arrived from the trip: the mesh seems not to work unless the Android app is open, the GPS tracks are not
+wiped every 24 hours, and a request for anything else worth logging. The attached export was four lines covering six
+seconds.
+
+That last fact turned out to be the finding. `captureAppLogcat()` runs `logcat -d -v time --pid=<current process>`, so
+the export begins when the app was last opened and can say nothing about a process the system killed overnight — which
+is exactly the case being reported. Diagnosing background behaviour from it is not hard, it is impossible. Everything
+below follows from fixing that first.
+
+### 21. A journal that outlives the process
+
+`DiagnosticJournal` is a two-file rotating log in `filesDir/diagnostics`, appended off the caller's thread, capped at
+256 KB per file, and prepended to the log export above the logcat. It records service creation and destruction,
+foreground-service types granted, wake-lock acquisition, renewal, lapse and release, every connection transition, and
+every GPS fix taken, refused as too vague, or never obtained.
+
+- **Coarse on purpose.** Nothing that happens more than a few times a minute. It is not a second log; it is the handful
+  of state changes worth reconstructing hours later.
+- **Never records coordinates.** Accuracies and counts only. The point is a file that can be handed to a stranger.
+- **A failed write is dropped, not retried.** A diagnostic that can stall the thing it is diagnosing is worse than none.
+- **Line format matches `logcat -v time`.** The export carries both halves, and a reader correlating a dropped
+  connection against a wake-lock lapse should not have to reconcile two timestamp formats to do it.
+
+The absence of an entry is itself evidence: a service that was killed rather than stopped leaves no "service destroyed"
+line, and that gap is what distinguishes the two.
+
+### 22. The wake lock expired half an hour after you last looked at the app
+
+`MeshService` acquires a `PARTIAL_WAKE_LOCK` with a 30-minute timeout. Nothing renewed it. The only calls to
+`acquireWakeLock()` sit on the start-command path, which in practice means "the user opened the app" — so half an hour
+later the platform took the lock back and the CPU was free to sleep.
+
+What depends on that CPU staying awake:
+
+- `SharedRadioInterfaceService.startHeartbeat()` is `while (true) { delay(30 s); keepAlive(); checkLiveness() }`. The
+  heartbeat exists to stop the firmware's idle timer from dropping the BLE link.
+- `checkLiveness()` restarts the transport after 60 s of silence — it is the machinery that would notice a dead link
+  and reconnect.
+
+Both are plain coroutine delays. On a sleeping CPU neither fires: the firmware drops BLE for want of heartbeats, and
+the code that would recover it is asleep as well. That is the precise shape of "it only works when the app is open".
+
+The fix renews the timeout every 10 minutes rather than removing it. An untimed lock would be simpler, but a leaked one
+then drains a battery for days, and in the forest that is the worse of the two failures. The renewal loop is safe from
+the problem it solves: it only has to run while the lock is held, and while it is held the CPU is awake to run it. A
+renewal that finds the lock already lapsed writes its own journal entry, because that window is where the link can drop.
+
+Upstream bug, and upstreamable as-is.
+
+### 23. A background start command was taking `location` away
+
+`onStartCommand` recomputes the foreground-service type every time, which is what upgrades a background-started service
+once the user opens the app. It runs the other way too, and that was never handled: `BootCompleteReceiver` starts the
+service with nothing on screen, `foregroundServiceType()` correctly declines to claim `location` from the background,
+and passing that narrower mask to `startForeground()` strips the type from a service that legally held it.
+
+In the field: reboot the phone, or let the battery die and charge it, and there is no track at all until someone opens
+the app. `retainedForegroundServiceType()` now re-asserts a held `location` — and only while its permission is still
+granted, since holding a type is not a licence to keep claiming it after the user revokes the permission behind it.
+
+Upstream bug, and upstreamable as-is.
+
+### 24. Two lines for one walk, and why one of them looked broken
+
+The report that tracks "are not wiped every 24 hours" was accurate, and about the other track.
+
+The map drew two lines. `dailyTrack` — the "retour trace" — is scoped to a calendar day and pruned on read; that works,
+and thirteen tests cover it. `nodeTracks` also always included *your own node*, drawn unconditionally with no toggle,
+over a **rolling 24-hour window** of the mesh log. At ten in the morning it still showed everything back to ten the
+previous morning, which is indistinguishable from a daily wipe that failed to run.
+
+Own-node tracks are now dropped from `nodeTracks` entirely. The daily track is the better record of the same walk
+anyway: the phone's receiver rather than the node's, every 2 min 30 rather than whenever a position happened to be
+broadcast, and filtered for accuracy before it is drawn.
+
+The rolling window stays for *other* people, deliberately — someone looking for a walking companion at half past
+midnight needs the evening that just ended, not the thirty minutes since the date changed. It did have a real defect:
+`cutoffSeconds` was only recomputed when the packet flow emitted, so a node that went quiet left its window frozen and
+kept drawing points long past the twenty-four hours it claimed. A five-minute tick now re-applies it, with
+`distinctUntilChanged` so an unchanged track does not rebuild its overlay.
+
+### 25. One position, from both receivers
+
+The phone and the node carry two independent GNSS receivers a metre apart, and the app used one and ignored the other.
+`fusePositions` combines them by inverse-variance weighting; `fuseOwnPosition` does the conversion.
+
+- **Weighted, not averaged.** A phone is multi-band and multi-constellation with assisted ephemeris; a node's module is
+  typically L1-only behind a chip antenna, in a pocket. A plain mean of a 10 m fix and a 40 m fix lands at 20 m — worse
+  than believing the better of the two. Weighting by `1/sigma^2` is the minimum-variance combination.
+- **A single source is the degenerate case, not a branch.** "If one is unavailable, use the other" is what the weighted
+  mean already does with one term.
+- **Staleness is discounted, not thresholded.** Each fix's uncertainty is inflated by how far its holder could have
+  walked since: `sqrt(sigma^2 + (v*t)^2)`. A node broadcast five minutes ago acquires hundreds of metres of uncertainty
+  and is weighted into irrelevance without any cutoff having to be picked. Without this the naive version would be
+  actively harmful — averaging a fresh fix with a five-minute-old one drags the answer hundreds of metres back down the
+  path just walked.
+- **Two node positions are refused outright.** `LOC_EXTERNAL` means the node is echoing a position the phone gave it, so
+  fusing it averages a measurement with a lagging copy of itself; a degraded `precision_bits` means the coordinate was
+  truncated to a privacy grid before broadcast, and its error is a quantisation artefact, not a variance. Neither looks
+  wrong at the call site.
+- **A node fix that cannot be dated is refused.** Ageing is the entire defence against a stale broadcast, so an
+  undatable fix is not a conservative input — it is an unbounded one.
+
+Honest about the gain: the two receivers share their ionospheric, ephemeris and satellite-clock error, so averaging only
+attacks the independent part — receiver noise and multipath. A 15 m phone fix against a 35 m node fix improves by about
+8%; two comparable fixes improve by about 30%. Under canopy, where multipath erases the phone's hardware advantage, the
+two are more often comparable than in the open — which is the one place this trip needs it.
+
+Two stated assumptions, both documented at their definitions: `DEFAULT_NODE_ACCURACY_METERS` (30 m) stands in when the
+module reports no dilution of precision, which small modules routinely do not, and `WALKING_SPEED_METERS_PER_SECOND`
+(1.4) is a brisk pace chosen because overstating it only ever trusts a stale fix less.
+
+Deliberately **not** used by the daily track. A track is a claim about where someone physically walked, and its points
+are already filtered to fixes good enough to draw a line through; a position part-derived from a node fix taken minutes
+ago somewhere else would put that claim back in doubt. Also not used for the distances shown on other nodes' markers,
+which compare two node positions and are at least consistent with each other as they stand.

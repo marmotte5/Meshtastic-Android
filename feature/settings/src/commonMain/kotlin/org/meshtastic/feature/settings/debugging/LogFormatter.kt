@@ -107,6 +107,25 @@ internal fun appendLogcat(out: Appendable, logcat: String) {
     }
 }
 
+/**
+ * Appends the durable [org.meshtastic.core.repository.DiagnosticJournal] under its own header.
+ *
+ * Placed before the logcat because it is the half that covers the time the reporter is asking about. The logcat is
+ * captured with `--pid` of the *live* process, so it starts when the app was last opened and can say nothing about a
+ * night the process did not survive; the journal spans restarts, which is the whole reason it exists.
+ */
+internal fun appendDiagnosticJournal(out: Appendable, journal: String) {
+    out.append("\n===== Diagnostic Journal =====\n")
+    if (journal.isBlank()) {
+        out.append("(empty — nothing recorded yet)\n")
+        return
+    }
+    journal.lineSequence().forEach { line ->
+        out.append(sanitizeForExport(line))
+        out.append("\n")
+    }
+}
+
 private fun appendRedactedPayload(out: Appendable, payload: String) {
     out.append("\n\nDecoded Payload:\n{\n")
     payload.lineSequence().forEach { line ->

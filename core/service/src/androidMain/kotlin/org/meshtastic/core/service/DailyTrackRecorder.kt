@@ -39,6 +39,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.annotation.Single
 import org.meshtastic.core.common.hasLocationPermission
 import org.meshtastic.core.di.CoroutineDispatchers
+import org.meshtastic.core.repository.DiagnosticJournal
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -154,7 +155,11 @@ internal class DailyTrackStore(private val file: File) {
  * GPS that is on roughly a fifth of the time and one that is effectively never off.
  */
 @Single
-class DailyTrackRecorder(private val context: Context, private val dispatchers: CoroutineDispatchers) {
+class DailyTrackRecorder(
+    private val context: Context,
+    private val dispatchers: CoroutineDispatchers,
+    private val journal: DiagnosticJournal,
+) {
 
     private val store = DailyTrackStore(File(File(context.filesDir, TRACK_DIRECTORY), TRACK_FILE))
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
@@ -185,6 +190,7 @@ class DailyTrackRecorder(private val context: Context, private val dispatchers: 
         scope.launch { mutex.withLock { loadToday() } }
 
         if (job?.isActive == true) return
+        journal.record(TAG, "recording started")
         job =
             scope.launch {
                 while (isActive) {
@@ -195,6 +201,7 @@ class DailyTrackRecorder(private val context: Context, private val dispatchers: 
     }
 
     fun stop() {
+        if (job?.isActive == true) journal.record(TAG, "recording stopped")
         job?.cancel()
         job = null
     }
@@ -202,14 +209,25 @@ class DailyTrackRecorder(private val context: Context, private val dispatchers: 
     private fun loadToday() {
         val zone = ZoneId.systemDefault()
         val day = LocalDate.now(zone)
+        val hadPoints = mutableTrack.value.size
         currentDay = day
         mutableTrack.value = store.read(day, zone)
+        // The daily wipe is not a scheduled event, it is this prune. Recording what it kept is the only way to tell a
+        // wipe that ran and found nothing from one that never ran at all — the difference the field report turned on.
+        journal.record(TAG, "loaded today's track: ${mutableTrack.value.size} points (was $hadPoints in memory)")
     }
 
     private suspend fun recordOne() {
-        val location = withTimeoutOrNull(FIX_TIMEOUT_MILLIS) { awaitSingleFix() } ?: return
+        val location = withTimeoutOrNull(FIX_TIMEOUT_MILLIS) { awaitSingleFix() }
+        if (location == null) {
+            // Silence in the track has two very different causes — no fix, or a fix refused as too vague — and from
+            // the drawn line they look identical. Under canopy this one is expected; a run of them is not.
+            journal.record(TAG, "no fix within ${FIX_TIMEOUT_MILLIS / MILLIS_PER_SECOND} s")
+            return
+        }
         if (!isUsableFix(location.hasAccuracy(), location.accuracy)) {
             Logger.withTag(TAG).d { "Skipped a fix accurate to only ${location.accuracy} m" }
+            journal.record(TAG, "fix refused: accurate to only ${location.accuracy.toInt()} m")
             return
         }
         val point = TrackPoint(location.time, location.latitude, location.longitude)
@@ -224,6 +242,7 @@ class DailyTrackRecorder(private val context: Context, private val dispatchers: 
             // re-reading prunes the file, and what comes back is an empty list to start the new day's line from.
             val existing =
                 if (day != currentDay) {
+                    journal.record(TAG, "day rolled over from $currentDay to $day; wiping")
                     currentDay = day
                     store.read(day, zone)
                 } else {
@@ -234,10 +253,16 @@ class DailyTrackRecorder(private val context: Context, private val dispatchers: 
             // canopy or inside a tent is the normal outcome rather than the exceptional one. Appending it anyway would
             // write the same fix every cycle: hundreds of identical points stacked on one spot, a file growing for no
             // information, and a line that says someone stood still in a place they had already left.
-            if (existing.lastOrNull()?.timeMillis == point.timeMillis) return@withLock
+            if (existing.lastOrNull()?.timeMillis == point.timeMillis) {
+                journal.record(TAG, "same fix returned again; not recorded twice")
+                return@withLock
+            }
 
             store.append(point)
             mutableTrack.value = existing + point
+            // The entry that answers "is the track recording at all" without anyone having to open the map. Accuracy
+            // and count only — never the coordinates, which is the whole reason this file can be shared.
+            journal.record(TAG, "point recorded to ${location.accuracy.toInt()} m; ${mutableTrack.value.size} today")
         }
     }
 
@@ -271,5 +296,7 @@ class DailyTrackRecorder(private val context: Context, private val dispatchers: 
 
         /** Give up on a fix rather than stall the loop; under heavy canopy there may simply not be one. */
         const val FIX_TIMEOUT_MILLIS = 90_000L
+
+        const val MILLIS_PER_SECOND = 1_000L
     }
 }

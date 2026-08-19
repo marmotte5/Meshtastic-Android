@@ -353,14 +353,15 @@ fun MapView(
         )
     var hasAppliedInitialNodeBounds by remember { mutableStateOf(initialCameraPosition != null) }
 
-    // Fixed camps, always drawn. Keyed on the phone's own position so the distance and bearing in each marker's title
-    // stay current as we move — that measurement is what makes them useful for walking back.
+    // Fixed camps, always drawn. Keyed on where we are so the distance and bearing in each marker's title stay current
+    // as we move — that measurement is what makes them useful for walking back.
     //
-    // The phone's GPS, not our node's: the node reports every few minutes at best and rides in a pack, so its position
-    // can be a kilometre stale by the time you read a distance off a marker and start walking on it.
-    val phonePosition by mapViewModel.phonePosition.collectAsStateWithLifecycle()
-    val ourLatitude = phonePosition?.latitude
-    val ourLongitude = phonePosition?.longitude
+    // Both receivers, weighted by how good and how recent each fix is: see MapViewModel.fusedPosition. A stale node
+    // position is inflated into irrelevance rather than averaged in, so this cannot be dragged backwards by a broadcast
+    // from several minutes and a few hundred metres ago.
+    val fusedPosition by mapViewModel.fusedPosition.collectAsStateWithLifecycle()
+    val ourLatitude = fusedPosition?.latitude
+    val ourLongitude = fusedPosition?.longitude
     // Built once and kept: the landmarks themselves never change. Only their titles depend on where we are, and those
     // are rewritten in place below — the phone reports a fix about once a second, and rebuilding the markers at that
     // rate would churn four drawables and force two full redraws per second for text nobody is looking at.
@@ -393,9 +394,9 @@ fun MapView(
             }
         }
     }
-    LaunchedEffect(headingArrow, phonePosition, heading) {
+    LaunchedEffect(headingArrow, fusedPosition, heading) {
         headingArrow?.apply {
-            position = phonePosition?.let { GeoPoint(it.latitude, it.longitude) }
+            position = fusedPosition?.let { GeoPoint(it.latitude, it.longitude) }
             this.heading = heading
         }
         map.invalidate()

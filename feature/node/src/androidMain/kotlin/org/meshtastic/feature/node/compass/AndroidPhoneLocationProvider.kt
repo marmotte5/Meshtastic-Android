@@ -129,8 +129,16 @@ class AndroidPhoneLocationProvider(private val context: Context, private val dis
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
 
-    private fun Location.toPhoneLocation() =
-        PhoneLocation(latitude = latitude, longitude = longitude, altitude = altitude, timeMillis = time)
+    private fun Location.toPhoneLocation() = PhoneLocation(
+        latitude = latitude,
+        longitude = longitude,
+        altitude = altitude,
+        timeMillis = time,
+        // hasAccuracy() is not redundant with a zero check: getAccuracy() returns 0.0 when unset, and a fix
+        // claiming
+        // to be perfect would be given infinite weight by the position combiner.
+        accuracyMeters = if (hasAccuracy()) accuracy else null,
+    )
 
     companion object {
         private const val MIN_UPDATE_INTERVAL_MS = 1_000L
