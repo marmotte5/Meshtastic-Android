@@ -18,7 +18,20 @@ package org.meshtastic.feature.node.compass
 
 import kotlinx.coroutines.flow.Flow
 
-data class PhoneLocation(val latitude: Double, val longitude: Double, val altitude: Double, val timeMillis: Long)
+/**
+ * A fix from the phone's own receiver.
+ *
+ * [accuracyMeters] is the 68% horizontal radius the platform reports, or null on the rare provider that supplies none.
+ * Carried rather than dropped because it is what lets this fix be weighed against the node's — see
+ * [org.meshtastic.core.model.fusePositions] — and because "unknown" and "poor" have to stay distinguishable to do that.
+ */
+data class PhoneLocation(
+    val latitude: Double,
+    val longitude: Double,
+    val altitude: Double,
+    val timeMillis: Long,
+    val accuracyMeters: Float? = null,
+)
 
 data class PhoneLocationState(
     val permissionGranted: Boolean,

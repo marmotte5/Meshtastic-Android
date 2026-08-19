@@ -45,6 +45,7 @@ import org.meshtastic.core.network.service.ApiServiceImpl
 import org.meshtastic.core.repository.AdminController
 import org.meshtastic.core.repository.AppWidgetUpdater
 import org.meshtastic.core.repository.ConnectionStateProvider
+import org.meshtastic.core.repository.DiagnosticJournal
 import org.meshtastic.core.repository.LocationRepository
 import org.meshtastic.core.repository.MeshLocationManager
 import org.meshtastic.core.repository.MeshNotificationManager
@@ -53,6 +54,7 @@ import org.meshtastic.core.repository.MessageQueue
 import org.meshtastic.core.repository.MessagingController
 import org.meshtastic.core.repository.NeighborInfoResponseProvider
 import org.meshtastic.core.repository.NodeController
+import org.meshtastic.core.repository.NoopDiagnosticJournal
 import org.meshtastic.core.repository.NotificationManager
 import org.meshtastic.core.repository.PlatformAnalytics
 import org.meshtastic.core.repository.QueryController
@@ -223,6 +225,9 @@ private fun desktopPlatformStubsModule() = module {
     single<MeshWorkerManager> { NoopMeshWorkerManager() }
     single<MessageQueue> { DesktopMessageQueue(packetRepository = get(), radioController = get(), dispatchers = get()) }
     single<MeshLocationManager> { NoopMeshLocationManager() }
+    // The journal exists to explain an Android foreground service surviving (or not) with no UI attached; desktop has
+    // neither the service nor the failure mode, and the settings screen is shared, so it needs the binding regardless.
+    single<DiagnosticJournal> { NoopDiagnosticJournal }
     single<LocationRepository> { NoopLocationRepository() }
     single<MQTTRepository> { NoopMQTTRepository() }
     single<CompassHeadingProvider> { NoopCompassHeadingProvider() }

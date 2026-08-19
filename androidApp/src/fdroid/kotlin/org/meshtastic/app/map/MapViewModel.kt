@@ -21,6 +21,7 @@ import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,13 +32,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.core.annotation.KoinViewModel
+import org.meshtastic.core.common.util.nowMillis
 import org.meshtastic.core.common.util.nowSeconds
 import org.meshtastic.core.di.CoroutineDispatchers
+import org.meshtastic.core.model.FusedFix
 import org.meshtastic.core.model.Node
 import org.meshtastic.core.model.Position
 import org.meshtastic.core.repository.MapCameraPosition
@@ -135,6 +139,27 @@ class MapViewModel(
         phoneLocationProvider.locationUpdates().map { it.location }.stateInWhileSubscribed(initialValue = null)
 
     /**
+     * Where you are, from the phone's receiver and your node's combined.
+     *
+     * Two independent GNSS receivers a metre apart. Combining them buys real precision, though less than the arithmetic
+     * suggests: both see the same ionospheric and ephemeris error, so averaging only attacks the independent part —
+     * receiver noise and multipath. Under canopy that part dominates, which is the one place this trip needs it.
+     * [fusePositions] carries the reasoning, including why a stale node fix is inflated into irrelevance rather than
+     * averaged in, and [nodePositionAccuracyMeters] why some node positions are refused outright.
+     *
+     * Used for the questions this fork added — how far to camp, which way am I facing. Deliberately not used for two
+     * other things:
+     * - [dailyTrack], because a track is a claim about where someone physically walked, and its points are already
+     *   filtered to fixes good enough to draw a line through. A position part-derived from a node fix taken minutes ago
+     *   somewhere else would put that claim back in doubt.
+     * - The distances shown on other nodes' markers, which compare two node positions and are at least consistent with
+     *   each other as they stand.
+     */
+    val fusedPosition: StateFlow<FusedFix?> =
+        combine(phonePosition, ourNodeInfo) { phone, node -> fuseOwnPosition(phone, node, nowMillis) }
+            .stateInWhileSubscribed(initialValue = null)
+
+    /**
      * Which way the phone is pointing, in degrees clockwise from **true** north, or null when there is no usable
      * reading.
      *
@@ -174,18 +199,26 @@ class MapViewModel(
     data class NodeTrack(val nodeNum: Int, val colorArgb: Int, val points: List<Position>)
 
     /**
-     * Recent tracks for yourself and your favourite nodes, most recent point last.
+     * Recent tracks for your favourite nodes, most recent point last.
      *
      * Limited to favourites rather than every node in range: on a busy mesh a track per node is unreadable, and the
-     * point here is retracing your own steps or finding the one person you are walking with. Marking their node as a
-     * favourite is the same setup the compass shortcut already needs.
+     * point here is finding the one person you are walking with. Marking their node as a favourite is the same setup
+     * the compass shortcut already needs.
      *
-     * The 24-hour cut is a display filter, not a deletion. Log retention is a separate, global setting covering
-     * telemetry and traceroutes too, and shortening it to trim the map would throw those away as well.
+     * **Your own node is deliberately absent.** It used to be included, and drawing it alongside [dailyTrack] put two
+     * lines for the same walk on the map — the second one a rolling 24-hour window rather than a day, so every morning
+     * it still showed yesterday and looked exactly like a daily wipe that had failed. The daily track is the better
+     * record of the two anyway: the phone's receiver rather than the node's, every 2 min 30 rather than whenever a
+     * position happened to be broadcast, and filtered for accuracy before it is drawn.
+     *
+     * The 24-hour cut stays a rolling window for *other* people, and that is on purpose: someone looking for a walking
+     * companion at half past midnight needs the evening that just ended, not the thirty minutes since the date changed.
+     * It is a display filter, not a deletion — log retention is a separate, global setting covering telemetry and
+     * traceroutes too, and shortening it to trim the map would throw those away as well.
      */
     val nodeTracks: StateFlow<List<NodeTrack>> =
         nodes
-            .map { all -> all.filter { it.isFavorite || it.num == ourNodeInfo.value?.num } }
+            .map { all -> all.filter { it.isFavorite && it.num != ourNodeInfo.value?.num } }
             .distinctUntilChanged { old, new -> old.map(Node::num) == new.map(Node::num) }
             .flatMapLatest { tracked ->
                 if (tracked.isEmpty()) {
@@ -196,8 +229,24 @@ class MapViewModel(
             }
             .stateInWhileSubscribed(initialValue = emptyList())
 
+    /**
+     * Re-evaluates the tracks' cutoff on a slow tick, so the window actually rolls.
+     *
+     * Without it the cutoff is only recomputed when the packet flow emits — that is, when a *new* position arrives. A
+     * node that goes quiet overnight, which is what a radio out of range or switched off looks like, would leave its
+     * last window frozen in place and keep drawing points long past the twenty-four hours it claims to show. Five
+     * minutes is far finer than a day-long window needs, and coarse enough that remapping the packets costs nothing
+     * noticeable.
+     */
+    private val trackWindowTicks: Flow<Unit> = flow {
+        while (true) {
+            emit(Unit)
+            delay(TRACK_WINDOW_TICK_MILLIS)
+        }
+    }
+
     private fun Node.trackFlow(): Flow<NodeTrack> =
-        meshLogRepository.getMeshPacketsFrom(num, PortNum.POSITION_APP.value).map { packets ->
+        combine(meshLogRepository.getMeshPacketsFrom(num, PortNum.POSITION_APP.value), trackWindowTicks) { packets, _ ->
             val cutoffSeconds = nowSeconds - TRACK_WINDOW_SECONDS
             val points =
                 packets
@@ -206,6 +255,9 @@ class MapViewModel(
                     .sortedBy { it.time }
             NodeTrack(nodeNum = num, colorArgb = colors.second, points = points)
         }
+            // The tick fires whether or not anything aged out; without this every node's overlay would be torn down and
+            // rebuilt every five minutes for an identical list of points.
+            .distinctUntilChanged()
 
     // ── Offline map archive ──────────────────────────────────────────────────────────────────
 
@@ -292,6 +344,9 @@ class MapViewModel(
 
         /** Display window for tracks. Deliberately not tied to log retention — see [nodeTracks]. */
         const val TRACK_WINDOW_SECONDS = 24L * 60 * 60
+
+        /** How often [TRACK_WINDOW_SECONDS] is re-applied so the window rolls on its own — see [trackWindowTicks]. */
+        const val TRACK_WINDOW_TICK_MILLIS = 5L * 60 * 1000
     }
 
     /** Imported overlay layers; owned by the flavor-neutral [MapLayersManager] and drawn on the OSMdroid map. */

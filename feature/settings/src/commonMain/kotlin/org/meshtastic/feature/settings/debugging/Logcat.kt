@@ -53,7 +53,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
 import org.meshtastic.core.common.util.ioDispatcher
+import org.meshtastic.core.repository.DiagnosticJournal
 import org.meshtastic.core.resources.Res
 import org.meshtastic.core.resources.debug_default_search
 import org.meshtastic.core.resources.debug_logcat_empty
@@ -115,7 +117,14 @@ fun LogcatContent(modifier: Modifier = Modifier) {
     var levels by remember { mutableStateOf(LogLevel.entries.toSet()) }
     val listState = rememberLazyListState()
 
-    val export = rememberLogExporter { buildString { appendLogcat(this, raw.orEmpty()) } }
+    val journal: DiagnosticJournal = koinInject()
+    val export = rememberLogExporter {
+        val recorded = journal.read()
+        buildString {
+            appendDiagnosticJournal(this, recorded)
+            appendLogcat(this, raw.orEmpty())
+        }
+    }
     // Same warning as the packet-log export: this file is meant to be attached to public issue trackers.
     var showExportWarning by rememberSaveable { mutableStateOf(false) }
     if (showExportWarning) {
